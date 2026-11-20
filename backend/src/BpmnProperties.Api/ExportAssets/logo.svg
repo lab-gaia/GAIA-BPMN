@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 320" role="img" aria-labelledby="title desc">
+  <title id="title">GAIA BPMN — Gestão de Processos</title>
+  <desc id="desc">Marca GAIA BPMN com símbolo de fluxo de processo em azul-marinho, verde e ciano.</desc>
+  <g fill="none" stroke="#071a38" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="160" r="65" stroke-width="20"/>
+    <path d="M170 160h62m-20-20 20 20-20 20" stroke-width="20"/>
+    <path d="m330 70 90 90-90 90-90-90z" fill="#00d84b" stroke-width="20"/>
+    <path d="M420 160h38m-20-20 20 20-20 20" stroke-width="20"/>
+    <rect x="458" y="91" width="132" height="138" rx="25" fill="#06b9d8" stroke-width="20"/>
+  </g>
+  <g fill="#071a38" font-family="Montserrat, Arial, sans-serif">
+    <text x="635" y="169" font-size="142" font-weight="800" letter-spacing="-5">GAIA BPMN</text>
+    <text x="645" y="260" font-size="65" font-weight="500" letter-spacing="-1">Gestão de Processos</text>
+  </g>
+</svg>

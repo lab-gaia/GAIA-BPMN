@@ -715,37 +715,73 @@ static async Task<byte[]> BuildExportZipAsync(
             x.Suborganization.Name))
         .ToListAsync(cancellationToken);
 
+    var processIds = processes.Select(x => x.Id).ToArray();
+    var definitions = await db.PropertyDefinitions.AsNoTracking()
+        .Where(x => x.ProcessId == null && (x.Key == "input" || x.Key == "output"))
+        .ToDictionaryAsync(x => x.Key, x => x.Id, cancellationToken);
+    Guid? inputId = definitions.TryGetValue("input", out var inputDefinition) ? inputDefinition : null;
+    Guid? outputId = definitions.TryGetValue("output", out var outputDefinition) ? outputDefinition : null;
+    var elements = await db.Elements.AsNoTracking().Include(x => x.Attachments).Include(x => x.PropertyValues)
+        .Where(x => processIds.Contains(x.ProcessId)).AsSplitQuery().ToListAsync(cancellationToken);
+
     await using var output = new MemoryStream();
     using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
     {
-        var rootHtml = suborganizations.Count == 1
-            ? BuildSuborganizationHtml(suborganizations[0].Name, processes)
-            : BuildIndexHtml(organizationName, organizationName, suborganizations, processes);
-        AddZipEntry(archive, "index.html", rootHtml);
-
-        foreach (var suborganization in suborganizations)
+        var assetsPath = Path.Combine(AppContext.BaseDirectory, "ExportAssets");
+        foreach (var asset in Directory.EnumerateFiles(assetsPath, "*", SearchOption.AllDirectories))
         {
-            var suborganizationProcesses = processes.Where(x => x.SuborganizationId == suborganization.Id).ToList();
-            var suborganizationPath = $"orgao-{Slugify(suborganization.Name)}-{suborganization.Id:N}.html";
-            AddZipEntry(
-                archive,
-                suborganizationPath,
-                BuildSuborganizationHtml(suborganization.Name, suborganizationProcesses));
+            var relativePath = Path.GetRelativePath(assetsPath, asset).Replace('\\', '/');
+            var entry = archive.CreateEntry($"assets/{relativePath}", CompressionLevel.Fastest);
+            await using var target = entry.Open();
+            await using var source = File.OpenRead(asset);
+            await source.CopyToAsync(target, cancellationToken);
+        }
 
-            foreach (var process in suborganizationProcesses)
+        AddZipEntry(archive, "index.html", BuildIndexHtml(organizationName, suborganizations, processes));
+        foreach (var process in processes.Where(x => !string.IsNullOrWhiteSpace(x.DiagramObjectKey)))
+        {
+            string xml;
+            try
             {
-                if (string.IsNullOrWhiteSpace(process.DiagramObjectKey))
-                    continue;
-
-                await using var diagram = await storage.GetAsync(process.DiagramObjectKey, cancellationToken);
+                await using var diagram = await storage.GetAsync(process.DiagramObjectKey!, cancellationToken);
                 using var reader = new StreamReader(diagram);
-                var xml = await reader.ReadToEndAsync(cancellationToken);
-                var processPath = $"bpmn/{Slugify(process.Name)}-{process.Id:N}.html";
-                AddZipEntry(archive, processPath, BuildProcessHtml(process.Name, xml));
+                xml = await reader.ReadToEndAsync(cancellationToken);
             }
+            catch (FileNotFoundException)
+            {
+                AddZipEntry(archive, $"bpmn/{process.Id:N}.html", BuildUnavailableHtml(organizationName, process.Name));
+                continue;
+            }
+
+            var exportedElements = new List<object>();
+            foreach (var element in elements.Where(x => x.ProcessId == process.Id))
+            {
+                var attachments = new List<object>();
+                foreach (var attachment in element.Attachments.OrderBy(x => x.CreatedAt))
+                {
+                    var extension = Path.GetExtension(attachment.FileName).ToLowerInvariant();
+                    if (extension.Length > 10 || extension.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '.')) extension = "";
+                    var attachmentPath = $"anexos/{attachment.Id:N}{extension}";
+                    try
+                    {
+                        await using var content = await storage.GetAsync(attachment.ObjectKey, cancellationToken);
+                        var entry = archive.CreateEntry(attachmentPath, CompressionLevel.Fastest);
+                        await using var target = entry.Open();
+                        await content.CopyToAsync(target, cancellationToken);
+                        attachments.Add(new { name = attachment.FileName, path = "../" + attachmentPath });
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        attachments.Add(new { name = attachment.FileName, path = (string?)null });
+                    }
+                }
+                exportedElements.Add(new { id = element.ExternalElementId, name = element.Name, type = element.ElementType,
+                    description = element.Description, input = ReadValue(element, inputId), output = ReadValue(element, outputId),
+                    resources = element.Resources, instructions = element.Instructions, attachments });
+            }
+            AddZipEntry(archive, $"bpmn/{process.Id:N}.html", BuildProcessHtml(organizationName, process, xml, exportedElements));
         }
     }
-
     return output.ToArray();
 }
 
@@ -756,79 +792,48 @@ static void AddZipEntry(ZipArchive archive, string path, string content)
     writer.Write(content);
 }
 
-static string BuildIndexHtml(
-    string title,
-    string organizationName,
-    IReadOnlyList<Suborganization> suborganizations,
-    IEnumerable<ExportProcessData> processes)
+static string Encode(string? value) => HtmlEncoder.Default.Encode(value ?? "");
+
+static string BuildIndexHtml(string organizationName, IReadOnlyList<Suborganization> suborganizations, IEnumerable<ExportProcessData> processes)
 {
-    var links = suborganizations.Select(suborganization =>
+    var groups = suborganizations.Select(suborganization =>
     {
-        var path = $"orgao-{Slugify(suborganization.Name)}-{suborganization.Id:N}.html";
-        var count = processes.Count(x => x.SuborganizationId == suborganization.Id);
-        return $"<li><a href=\"{path}\">{HtmlEncoder.Default.Encode(suborganization.Name)}</a> <span>({count} BPMN(s))</span></li>";
-    });
-    var description = suborganizations.Count == 1
-        ? $"BPMNs do órgão {HtmlEncoder.Default.Encode(title)}."
-        : $"Órgãos da organização {HtmlEncoder.Default.Encode(organizationName)}.";
-    return BuildHtml(title, description, $"<ul>{string.Join("", links)}</ul>");
+        var items = processes.Where(x => x.SuborganizationId == suborganization.Id).Select(process =>
+            $"<li class=\"process-row\"><span>{Encode(process.Name)}</span>" +
+            (string.IsNullOrWhiteSpace(process.DiagramObjectKey)
+                ? "<span class=\"unavailable\">Diagrama indispon?vel</span>"
+                : $"<a class=\"button\" href=\"bpmn/{process.Id:N}.html\">Abrir BPMN <span aria-hidden=\"true\">?</span></a>") + "</li>").ToList();
+        var content = items.Count == 0 ? "<p class=\"empty\">Nenhum processo neste sub?rg?o.</p>" : $"<ul class=\"process-list\">{string.Join("", items)}</ul>";
+        return $"<section class=\"group\"><div class=\"group-heading\"><div><span class=\"eyebrow\">SUB?RG?O</span><h2>{Encode(suborganization.Name)}</h2></div><span class=\"count\">{items.Count} processo(s)</span></div>{content}</section>";
+    }).ToList();
+    var sections = groups.Count == 0 ? "<p class=\"empty\">Nenhum sub?rg?o cadastrado.</p>" : string.Join("", groups);
+    return BuildHtml(organizationName, "Cat?logo de processos", "", $"<main class=\"container\"><div class=\"intro\"><span class=\"eyebrow\">GEST?O DE PROCESSOS</span><h1>Cat?logo de processos</h1><p>Explore os processos por sub?rg?o e consulte seus diagramas BPMN.</p></div>{sections}</main>", false);
 }
 
-static string BuildSuborganizationHtml(string name, IEnumerable<ExportProcessData> processes)
-{
-    var links = processes.Select(process =>
-    {
-        var path = $"bpmn/{Slugify(process.Name)}-{process.Id:N}.html";
-        return process.DiagramObjectKey is null
-            ? $"<li>{HtmlEncoder.Default.Encode(process.Name)} <span>(diagrama indisponível)</span></li>"
-            : $"<li><a href=\"{path}\">{HtmlEncoder.Default.Encode(process.Name)}</a></li>";
-    });
-    return BuildHtml(name, $"BPMNs do órgão {HtmlEncoder.Default.Encode(name)}.", $"<ul>{string.Join("", links)}</ul>");
-}
+static string BuildUnavailableHtml(string organizationName, string name) =>
+    BuildHtml(organizationName, name, "../", $"<main class=\"container\"><a class=\"back\" href=\"../index.html\">? Voltar ao cat?logo</a><h1>{Encode(name)}</h1><p class=\"empty\">Diagrama indispon?vel.</p></main>", false);
 
-static string BuildProcessHtml(string name, string xml)
+static string BuildProcessHtml(string organizationName, ExportProcessData process, string xml, List<object> elements)
 {
-    var encodedXml = JsonSerializer.Serialize(xml);
+    var data = JsonSerializer.Serialize(new { xml, elements });
     var body = $$"""
-      <div id="canvas" class="canvas"></div>
-      <script>
-        const xml = {{encodedXml}};
-        const viewer = new BpmnJS({ container: '#canvas' });
-        viewer.importXML(xml).then(() => viewer.get('canvas').zoom('fit-viewport'));
-      </script>
+      <main class="container process-page">
+        <a class="back" href="../index.html">? Voltar ao cat?logo</a>
+        <div class="process-heading"><div><span class="eyebrow">{{Encode(process.SuborganizationName)}}</span><h1>{{Encode(process.Name)}}</h1><p>Selecione um elemento do diagrama para consultar seus detalhes.</p></div></div>
+        <div class="workspace"><section class="diagram-card" aria-label="Diagrama BPMN"><div class="toolbar"><span>DIAGRAMA BPMN</span><div><button id="zoom-out" aria-label="Diminuir zoom">?</button><button id="zoom-in" aria-label="Aumentar zoom">+</button><button id="zoom-fit" aria-label="Enquadrar diagrama">Enquadrar</button></div></div><div id="canvas"></div><p id="diagram-error" class="error" hidden>N?o foi poss?vel carregar o diagrama.</p></section>
+        <aside class="details" aria-live="polite"><span class="eyebrow">PROPRIEDADES</span><div id="details"><h2>Detalhes do elemento</h2><p class="empty">Selecione um elemento no diagrama.</p></div></aside></div>
+      </main>
+      <script src="../assets/viewer.js"></script><script>const exportData = {{data}};</script><script src="../assets/export.js"></script>
     """;
-    return BuildHtml(name, "Visualização do diagrama BPMN.", body, includeBpmn: true);
+    return BuildHtml(organizationName, process.Name, "../", body, true);
 }
 
-static string BuildHtml(string title, string description, string body, bool includeBpmn = false)
+static string BuildHtml(string organizationName, string title, string prefix, string body, bool includeBpmn)
 {
-    var bpmnScript = includeBpmn
-        ? "<script src=\"https://unpkg.com/bpmn-js@17.3.0/dist/bpmn-viewer.production.min.js\"></script>"
-        : "";
-    const string style = """
-          body { margin: 0; padding: 24px; color: #172b4d; font-family: Arial, sans-serif; }
-          h1 { color: #0f4e5c; }
-          li { margin: 12px 0; }
-          a { color: #0f7f88; }
-          span { color: #5e6c84; }
-          .canvas { height: calc(100vh - 120px); border: 1px solid #dfe1e6; }
-        """;
+    var viewerStyles = includeBpmn ? $"<link rel=\"stylesheet\" href=\"{prefix}assets/diagram-js.css\"><link rel=\"stylesheet\" href=\"{prefix}assets/bpmn-js.css\"><link rel=\"stylesheet\" href=\"{prefix}assets/bpmn-font/css/bpmn.css\">" : "";
     return $$"""
-      <!doctype html>
-      <html lang="pt-BR">
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{{HtmlEncoder.Default.Encode(title)}}</title>
-        {{bpmnScript}}
-        <style>{{style}}</style>
-      </head>
-      <body>
-        <h1>{{HtmlEncoder.Default.Encode(title)}}</h1>
-        <p>{{description}}</p>
-        {{body}}
-      </body>
-      </html>
+      <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{Encode(title)}} | {{Encode(organizationName)}}</title>{{viewerStyles}}<link rel="stylesheet" href="{{prefix}}assets/export.css"></head>
+      <body><header class="site-header"><div class="header-inner"><div class="organization"><span class="brand-mark" aria-hidden="true"></span><div><span>ORGANIZA??O</span><strong>{{Encode(organizationName)}}</strong></div></div><img src="{{prefix}}assets/logo.svg" alt="GAIA BPMN ? Gest?o de Processos"></div></header>{{body}}<footer>GAIA BPMN <span>?</span> Gest?o de processos</footer></body></html>
     """;
 }
 
