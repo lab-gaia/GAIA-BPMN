@@ -16,6 +16,44 @@ import {
 import { BpmnViewer } from "../components/BpmnViewer";
 import { TaskPanel } from "../components/TaskPanel";
 
+const PRINT_DIAGRAM_VIEWPORT_WIDTH = 255 * 96 / 25.4;
+const PRINT_DIAGRAM_VIEWPORT_HEIGHT = 180 * 96 / 25.4;
+
+function splitDiagramSvg(svg: string): string[] {
+  const document = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const source = document.documentElement;
+  const viewBox = source.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  if (source.localName !== "svg" || !viewBox || viewBox.length !== 4 || !viewBox.every(Number.isFinite)) {
+    throw new Error("Não foi possível determinar as dimensões do diagrama para impressão.");
+  }
+
+  const [x, y, width, height] = viewBox;
+  if (width <= 0 || height <= 0) {
+    throw new Error("O diagrama não possui dimensões válidas para impressão.");
+  }
+
+  const columns = Math.ceil(width / PRINT_DIAGRAM_VIEWPORT_WIDTH);
+  const rows = Math.ceil(height / PRINT_DIAGRAM_VIEWPORT_HEIGHT);
+  if (columns === 1 && rows === 1) return [svg];
+
+  const pages: string[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const page = source.cloneNode(true) as SVGSVGElement;
+      page.setAttribute("viewBox", [
+        x + column * PRINT_DIAGRAM_VIEWPORT_WIDTH,
+        y + row * PRINT_DIAGRAM_VIEWPORT_HEIGHT,
+        PRINT_DIAGRAM_VIEWPORT_WIDTH,
+        PRINT_DIAGRAM_VIEWPORT_HEIGHT
+      ].join(" "));
+      page.setAttribute("width", `${PRINT_DIAGRAM_VIEWPORT_WIDTH}px`);
+      page.setAttribute("height", `${PRINT_DIAGRAM_VIEWPORT_HEIGHT}px`);
+      pages.push(new XMLSerializer().serializeToString(page));
+    }
+  }
+  return pages;
+}
+
 export function ProcessView({
   processId,
   user,
@@ -119,6 +157,7 @@ export function ProcessView({
         .replace(/<\?xml[\s\S]*?\?>/i, "")
         .replace(/<!DOCTYPE[\s\S]*?>/i, "")
         .trim();
+      const diagramPages = splitDiagramSvg(cleanSvg);
 
       const filledTasks = currentTasks.filter(task =>
         task.description?.trim() || task.input?.trim() || task.output?.trim() || task.resources?.trim() || task.instructions?.trim()
@@ -163,10 +202,12 @@ export function ProcessView({
             </style>
           </head>
           <body>
-            <article class="diagram-page">
-              <h1>Diagrama BPMN</h1>
-              <div class="diagram"><div class="diagram-frame">${cleanSvg}</div></div>
-            </article>
+            ${diagramPages.map((page, index) => `
+              <article class="diagram-page">
+                <h1>Diagrama BPMN${diagramPages.length > 1 ? ` — página ${index + 1} de ${diagramPages.length}` : ""}</h1>
+                <div class="diagram"><div class="diagram-frame">${page}</div></div>
+              </article>
+            `).join("")}
             ${taskPages}
             <script>
               function triggerPrint() {
