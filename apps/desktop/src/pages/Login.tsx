@@ -40,12 +40,8 @@ export function Login({ onSuccess }: { onSuccess: (user: User) => void }) {
     <div className="login-page">
       <div className="login-card">
         <div className="login-header">
-          <div className="brand-bars" aria-hidden="true">
-            <span className="brand-bar-left" />
-            <span className="brand-bar-right" />
-          </div>
+          <img className="login-brand-logo" src="/gaia-bpmn-logo.svg" alt="GAIA BPMN — Gestão de Processos" />
           <h2 className="login-title">Login</h2>
-          <p className="login-subtitle">GAIA BPMN — Gestão de Processos</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>

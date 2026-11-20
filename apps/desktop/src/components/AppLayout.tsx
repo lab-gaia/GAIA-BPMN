@@ -61,11 +61,7 @@ export function AppLayout({
     <div className="gaia-shell">
       <aside className="gaia-sidebar">
         <div className="gaia-brand">
-          <div className="gaia-bars" aria-hidden="true">
-            <div className="gaia-bar-left" />
-            <div className="gaia-bar-right" />
-          </div>
-          <div className="gaia-brand-title">GAIA BPMN</div>
+          <img className="gaia-brand-logo" src="/gaia-bpmn-logo.svg" alt="GAIA BPMN — Gestão de Processos" />
         </div>
 
         <nav className="gaia-nav">

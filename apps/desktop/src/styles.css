@@ -228,25 +228,12 @@ select:focus-visible {
   margin-bottom: 24px;
 }
 
-.brand-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: 56px;
-  margin-bottom: 10px;
-}
-
-.brand-bar-left {
-  width: 20px;
-  height: 44px;
-  background: var(--azul-hover);
-  opacity: 0.45;
-}
-
-.brand-bar-right {
-  width: 20px;
-  height: 54px;
-  background: var(--azul-ciano);
+.login-brand-logo {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  margin: 0 auto 14px;
 }
 
 .login-title {
@@ -367,42 +354,18 @@ select:focus-visible {
 .gaia-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 64px;
-  padding: 0 14px;
+  justify-content: center;
+  height: 86px;
+  padding: 10px;
+  background: #ffffff;
   flex-shrink: 0;
 }
 
-.gaia-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: 52px;
-  margin-top: 10px;
-}
-
-.gaia-bar-left {
-  width: 18px;
-  height: 46px;
-  background: var(--azul-hover);
-  opacity: 0.4;
-  align-self: flex-end;
-}
-
-.gaia-bar-right {
-  width: 18px;
-  height: 46px;
-  background: var(--azul-ciano);
-  align-self: flex-start;
-}
-
-.gaia-brand-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--azul-ciano);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.gaia-brand-logo {
+  display: block;
+  width: 100%;
+  max-height: 66px;
+  object-fit: contain;
 }
 
 .gaia-nav {
