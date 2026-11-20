@@ -30,14 +30,17 @@ public static class BpmnXml
         };
         using var reader = XmlReader.Create(bounded, settings);
         var document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-        var process = document.Descendants().FirstOrDefault(x => x.Name.LocalName == "process")
+        var processes = document.Descendants()
+            .Where(x => x.Name.LocalName == "process")
+            .ToList();
+        var process = processes.FirstOrDefault()
             ?? throw new InvalidDataException("BPMN document does not contain a process.");
         var externalKey = (string?)process.Attribute("id");
         if (string.IsNullOrWhiteSpace(externalKey))
         {
             externalKey = Path.GetFileNameWithoutExtension(fileName) ?? "process";
         }
-        var elements = process.Descendants()
+        var elements = processes.SelectMany(x => x.Descendants())
             .Where(IsBusinessElement)
             .Select(element =>
             {
