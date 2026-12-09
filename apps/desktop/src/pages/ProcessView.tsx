@@ -16,10 +16,7 @@ import {
 import { BpmnViewer } from "../components/BpmnViewer";
 import { TaskPanel } from "../components/TaskPanel";
 
-const PRINT_DIAGRAM_VIEWPORT_WIDTH = 255 * 96 / 25.4;
-const PRINT_DIAGRAM_VIEWPORT_HEIGHT = 180 * 96 / 25.4;
-
-function splitDiagramSvg(svg: string): string[] {
+function fitDiagramSvgToPage(svg: string): string {
   const document = new DOMParser().parseFromString(svg, "image/svg+xml");
   const source = document.documentElement;
   const viewBox = source.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
@@ -27,31 +24,15 @@ function splitDiagramSvg(svg: string): string[] {
     throw new Error("Não foi possível determinar as dimensões do diagrama para impressão.");
   }
 
-  const [x, y, width, height] = viewBox;
+  const [, , width, height] = viewBox;
   if (width <= 0 || height <= 0) {
     throw new Error("O diagrama não possui dimensões válidas para impressão.");
   }
 
-  const columns = Math.ceil(width / PRINT_DIAGRAM_VIEWPORT_WIDTH);
-  const rows = Math.ceil(height / PRINT_DIAGRAM_VIEWPORT_HEIGHT);
-  if (columns === 1 && rows === 1) return [svg];
-
-  const pages: string[] = [];
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
-      const page = source.cloneNode(true) as SVGSVGElement;
-      page.setAttribute("viewBox", [
-        x + column * PRINT_DIAGRAM_VIEWPORT_WIDTH,
-        y + row * PRINT_DIAGRAM_VIEWPORT_HEIGHT,
-        PRINT_DIAGRAM_VIEWPORT_WIDTH,
-        PRINT_DIAGRAM_VIEWPORT_HEIGHT
-      ].join(" "));
-      page.setAttribute("width", `${PRINT_DIAGRAM_VIEWPORT_WIDTH}px`);
-      page.setAttribute("height", `${PRINT_DIAGRAM_VIEWPORT_HEIGHT}px`);
-      pages.push(new XMLSerializer().serializeToString(page));
-    }
-  }
-  return pages;
+  source.setAttribute("width", "100%");
+  source.setAttribute("height", "100%");
+  source.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  return new XMLSerializer().serializeToString(source);
 }
 
 export function ProcessView({
@@ -157,7 +138,7 @@ export function ProcessView({
         .replace(/<\?xml[\s\S]*?\?>/i, "")
         .replace(/<!DOCTYPE[\s\S]*?>/i, "")
         .trim();
-      const diagramPages = splitDiagramSvg(cleanSvg);
+      const diagramSvg = fitDiagramSvgToPage(cleanSvg);
 
       const filledTasks = currentTasks.filter(task =>
         task.description?.trim() || task.input?.trim() || task.output?.trim() || task.resources?.trim() || task.instructions?.trim()
@@ -188,11 +169,11 @@ export function ProcessView({
               @page { size: A4 portrait; margin: 10mm; }
               * { box-sizing: border-box; }
               html, body { margin: 0; width: 210mm; color: #172b4d; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #fff; }
-              .diagram-page { width: 190mm; height: 277mm; display: flex; flex-direction: column; page-break-after: always; break-after: page; overflow: hidden; }
+              .diagram-page { width: 190mm; height: 277mm; max-height: 277mm; display: flex; flex-direction: column; page-break-after: always; break-after: page; page-break-inside: avoid; break-inside: avoid; overflow: hidden; }
               .diagram-page h1 { margin: 0 0 6mm; flex: 0 0 auto; font-size: 18px; color: #0f4e5c; }
               .diagram { position: relative; flex: 1; width: 190mm; min-height: 0; overflow: hidden; }
-              .diagram-frame { position: absolute; top: 50%; left: 50%; width: 255mm; height: 180mm; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%) rotate(90deg); transform-origin: center center; }
-              .diagram-frame svg { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+              .diagram-frame { position: absolute; top: 50%; left: 50%; width: 255mm; height: 180mm; display: block; overflow: hidden; transform: translate(-50%, -50%) rotate(90deg); transform-origin: center center; }
+              .diagram-frame svg { width: 100%; height: 100%; display: block; }
               .task-page { width: 190mm; min-height: 277mm; page-break-after: always; break-after: page; padding-top: 4mm; }
               .task-page:last-child { page-break-after: auto; break-after: auto; }
               .task-page h2 { margin: 0 0 8mm; font-size: 18px; border-bottom: 2px solid #17b9c0; padding-bottom: 3mm; color: #0f4e5c; }
@@ -202,12 +183,10 @@ export function ProcessView({
             </style>
           </head>
           <body>
-            ${diagramPages.map((page, index) => `
-              <article class="diagram-page">
-                <h1>Diagrama BPMN${diagramPages.length > 1 ? ` — página ${index + 1} de ${diagramPages.length}` : ""}</h1>
-                <div class="diagram"><div class="diagram-frame">${page}</div></div>
-              </article>
-            `).join("")}
+            <article class="diagram-page">
+              <h1>Diagrama BPMN</h1>
+              <div class="diagram"><div class="diagram-frame">${diagramSvg}</div></div>
+            </article>
             ${taskPages}
             <script>
               function triggerPrint() {
