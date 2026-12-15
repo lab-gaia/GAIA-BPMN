@@ -35,11 +35,16 @@ public static class BpmnXml
             .ToList();
         var process = processes.FirstOrDefault()
             ?? throw new InvalidDataException("BPMN document does not contain a process.");
+        var fileTitle = string.IsNullOrWhiteSpace(fileName) ? null : Path.GetFileNameWithoutExtension(fileName);
         var externalKey = (string?)process.Attribute("id");
         if (string.IsNullOrWhiteSpace(externalKey))
         {
-            externalKey = Path.GetFileNameWithoutExtension(fileName) ?? "process";
+            externalKey = fileTitle ?? "process";
         }
+        var xmlName = (string?)process.Attribute("name");
+        var name = !string.IsNullOrWhiteSpace(fileTitle)
+            ? fileTitle
+            : !string.IsNullOrWhiteSpace(xmlName) ? xmlName : externalKey;
         var elements = processes.SelectMany(x => x.Descendants())
             .Where(IsBusinessElement)
             .Select(element =>
@@ -60,7 +65,7 @@ public static class BpmnXml
             .ToList();
         return new BpmnDocument(
             externalKey,
-            (string?)process.Attribute("name") ?? externalKey,
+            name,
             document,
             tasks,
             elements);

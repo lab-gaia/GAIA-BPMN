@@ -19,6 +19,8 @@ public sealed class PropertyTests
             """));
 
         var parsed = BpmnXml.Parse(stream, "order.bpmn");
+        Assert.Equal("order", parsed.Name);
+        Assert.Equal("Process_1", parsed.ExternalKey);
         Assert.Single(parsed.Tasks);
         Assert.Equal("Task_1", parsed.Tasks[0].ExternalElementId);
 
@@ -65,6 +67,21 @@ public sealed class PropertyTests
             """));
 
         Assert.Throws<XmlException>(() => BpmnXml.Parse(stream));
+    }
+
+    [Fact]
+    public void BpmnXmlUsesFileNameAsProcessNameWhenXmlHasOnlyId()
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+              <process id="Process_1"><task id="Task_1" name="Review" /></process>
+            </definitions>
+            """));
+
+        var parsed = BpmnXml.Parse(stream, @"C:\uploads\Fluxo de Compras.bpmn");
+
+        Assert.Equal("Fluxo de Compras", parsed.Name);
+        Assert.Equal("Process_1", parsed.ExternalKey);
     }
 
     [Fact]
