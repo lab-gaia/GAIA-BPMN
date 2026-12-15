@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using BpmnProperties.Application;
 using BpmnProperties.Domain;
 using BpmnProperties.Infrastructure;
@@ -744,8 +745,7 @@ static async Task<byte[]> BuildExportZipAsync(
             try
             {
                 await using var diagram = await storage.GetAsync(process.DiagramObjectKey!, cancellationToken);
-                using var reader = new StreamReader(diagram);
-                xml = await reader.ReadToEndAsync(cancellationToken);
+                xml = await ReadExportTextAsync(diagram, cancellationToken);
             }
             catch (FileNotFoundException)
             {
@@ -788,11 +788,26 @@ static async Task<byte[]> BuildExportZipAsync(
 static void AddZipEntry(ZipArchive archive, string path, string content)
 {
     var entry = archive.CreateEntry(path, CompressionLevel.Fastest);
-    using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+    using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     writer.Write(content);
 }
 
-static string Encode(string? value) => HtmlEncoder.Default.Encode(value ?? "");
+static string Encode(string? value) => ExportText.Html.Encode(value ?? "");
+
+static async Task<string> ReadExportTextAsync(Stream stream, CancellationToken cancellationToken)
+{
+    using var memory = new MemoryStream();
+    await stream.CopyToAsync(memory, cancellationToken);
+    var bytes = memory.ToArray();
+    try
+    {
+        return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+    }
+    catch (DecoderFallbackException)
+    {
+        return Encoding.Latin1.GetString(bytes);
+    }
+}
 
 static string BuildIndexHtml(string organizationName, IReadOnlyList<Suborganization> suborganizations, IEnumerable<ExportProcessData> processes)
 {
@@ -801,26 +816,26 @@ static string BuildIndexHtml(string organizationName, IReadOnlyList<Suborganizat
         var items = processes.Where(x => x.SuborganizationId == suborganization.Id).Select(process =>
             $"<li class=\"process-row\"><span>{Encode(process.Name)}</span>" +
             (string.IsNullOrWhiteSpace(process.DiagramObjectKey)
-                ? "<span class=\"unavailable\">Diagrama indispon?vel</span>"
-                : $"<a class=\"button\" href=\"bpmn/{process.Id:N}.html\">Abrir BPMN <span aria-hidden=\"true\">?</span></a>") + "</li>").ToList();
-        var content = items.Count == 0 ? "<p class=\"empty\">Nenhum processo neste sub?rg?o.</p>" : $"<ul class=\"process-list\">{string.Join("", items)}</ul>";
-        return $"<section class=\"group\"><div class=\"group-heading\"><div><span class=\"eyebrow\">SUB?RG?O</span><h2>{Encode(suborganization.Name)}</h2></div><span class=\"count\">{items.Count} processo(s)</span></div>{content}</section>";
+                ? "<span class=\"unavailable\">Diagrama indisponível</span>"
+                : $"<a class=\"button\" href=\"bpmn/{process.Id:N}.html\">Abrir BPMN <span aria-hidden=\"true\">→</span></a>") + "</li>").ToList();
+        var content = items.Count == 0 ? "<p class=\"empty\">Nenhum processo neste subórgão.</p>" : $"<ul class=\"process-list\">{string.Join("", items)}</ul>";
+        return $"<section class=\"group\"><div class=\"group-heading\"><div><span class=\"eyebrow\">SUBÓRGÃO</span><h2>{Encode(suborganization.Name)}</h2></div><span class=\"count\">{items.Count} processo(s)</span></div>{content}</section>";
     }).ToList();
-    var sections = groups.Count == 0 ? "<p class=\"empty\">Nenhum sub?rg?o cadastrado.</p>" : string.Join("", groups);
-    return BuildHtml(organizationName, "Cat?logo de processos", "", $"<main class=\"container\"><div class=\"intro\"><span class=\"eyebrow\">GEST?O DE PROCESSOS</span><h1>Cat?logo de processos</h1><p>Explore os processos por sub?rg?o e consulte seus diagramas BPMN.</p></div>{sections}</main>", false);
+    var sections = groups.Count == 0 ? "<p class=\"empty\">Nenhum subórgão cadastrado.</p>" : string.Join("", groups);
+    return BuildHtml(organizationName, "Catálogo de processos", "", $"<main class=\"container\"><div class=\"intro\"><span class=\"eyebrow\">GESTÃO DE PROCESSOS</span><h1>Catálogo de processos</h1><p>Explore os processos por subórgão e consulte seus diagramas BPMN.</p></div>{sections}</main>", false);
 }
 
 static string BuildUnavailableHtml(string organizationName, string name) =>
-    BuildHtml(organizationName, name, "../", $"<main class=\"container\"><a class=\"back\" href=\"../index.html\">? Voltar ao cat?logo</a><h1>{Encode(name)}</h1><p class=\"empty\">Diagrama indispon?vel.</p></main>", false);
+    BuildHtml(organizationName, name, "../", $"<main class=\"container\"><a class=\"back\" href=\"../index.html\">← Voltar ao catálogo</a><h1>{Encode(name)}</h1><p class=\"empty\">Diagrama indisponível.</p></main>", false);
 
 static string BuildProcessHtml(string organizationName, ExportProcessData process, string xml, List<object> elements)
 {
-    var data = JsonSerializer.Serialize(new { xml, elements });
+    var data = JsonSerializer.Serialize(new { xml, elements }, ExportText.Json);
     var body = $$"""
       <main class="container process-page">
-        <a class="back" href="../index.html">? Voltar ao cat?logo</a>
+        <a class="back" href="../index.html">← Voltar ao catálogo</a>
         <div class="process-heading"><div><span class="eyebrow">{{Encode(process.SuborganizationName)}}</span><h1>{{Encode(process.Name)}}</h1><p>Selecione um elemento do diagrama para consultar seus detalhes.</p></div></div>
-        <div class="workspace"><section class="diagram-card" aria-label="Diagrama BPMN"><div class="toolbar"><span>DIAGRAMA BPMN</span><div><button id="zoom-out" aria-label="Diminuir zoom">?</button><button id="zoom-in" aria-label="Aumentar zoom">+</button><button id="zoom-fit" aria-label="Enquadrar diagrama">Enquadrar</button></div></div><div id="canvas"></div><p id="diagram-error" class="error" hidden>N?o foi poss?vel carregar o diagrama.</p></section>
+        <div class="workspace"><section class="diagram-card" aria-label="Diagrama BPMN"><div class="toolbar"><span>DIAGRAMA BPMN</span><div><button id="zoom-out" aria-label="Diminuir zoom">−</button><button id="zoom-in" aria-label="Aumentar zoom">+</button><button id="zoom-fit" aria-label="Enquadrar diagrama">Enquadrar</button></div></div><div id="canvas"></div><p id="diagram-error" class="error" hidden>Não foi possível carregar o diagrama.</p></section>
         <aside class="details" aria-live="polite"><span class="eyebrow">PROPRIEDADES</span><div id="details"><h2>Detalhes do elemento</h2><p class="empty">Selecione um elemento no diagrama.</p></div></aside></div>
       </main>
       <script src="../assets/viewer.js"></script><script>const exportData = {{data}};</script><script src="../assets/export.js"></script>
@@ -833,7 +848,7 @@ static string BuildHtml(string organizationName, string title, string prefix, st
     var viewerStyles = includeBpmn ? $"<link rel=\"stylesheet\" href=\"{prefix}assets/diagram-js.css\"><link rel=\"stylesheet\" href=\"{prefix}assets/bpmn-js.css\"><link rel=\"stylesheet\" href=\"{prefix}assets/bpmn-font/css/bpmn.css\">" : "";
     return $$"""
       <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{Encode(title)}} | {{Encode(organizationName)}}</title>{{viewerStyles}}<link rel="stylesheet" href="{{prefix}}assets/export.css"></head>
-      <body><header class="site-header"><div class="header-inner"><div class="organization"><span class="brand-mark" aria-hidden="true"></span><div><span>ORGANIZA??O</span><strong>{{Encode(organizationName)}}</strong></div></div><img src="{{prefix}}assets/logo.svg" alt="GAIA BPMN ? Gest?o de Processos"></div></header>{{body}}<footer>GAIA BPMN <span>?</span> Gest?o de processos</footer></body></html>
+      <body><header class="site-header"><div class="header-inner"><div class="organization"><span class="brand-mark" aria-hidden="true"></span><div><span>ORGANIZAÇÃO</span><strong>{{Encode(organizationName)}}</strong></div></div><img src="{{prefix}}assets/logo.svg" alt="GAIA BPMN — Gestão de Processos"></div></header>{{body}}<footer>GAIA BPMN <span>·</span> Gestão de processos</footer></body></html>
     """;
 }
 
@@ -850,6 +865,15 @@ static string Slugify(string value)
 
     var slug = System.Text.RegularExpressions.Regex.Replace(builder.ToString(), "-+", "-").Trim('-');
     return string.IsNullOrWhiteSpace(slug) ? "exportacao" : slug;
+}
+
+static class ExportText
+{
+    public static readonly HtmlEncoder Html = HtmlEncoder.Create(UnicodeRanges.All);
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 }
 
 sealed record ExportProcessData(
