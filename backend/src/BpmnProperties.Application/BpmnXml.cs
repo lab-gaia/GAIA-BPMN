@@ -46,17 +46,10 @@ public static class BpmnXml
             ? fileTitle
             : !string.IsNullOrWhiteSpace(xmlName) ? xmlName : externalKey;
         var elements = processes.SelectMany(x => x.Descendants())
+            .Concat(document.Descendants().Where(x => x.Name.LocalName == "participant"))
             .Where(IsBusinessElement)
-            .Select(element =>
-            {
-                var io = element.Descendants(XName.Get("io", GaiaNamespace)).FirstOrDefault();
-                return new BpmnElementData(
-                    (string?)element.Attribute("id") ?? throw new InvalidDataException("BPMN task is missing an id."),
-                    (string?)element.Attribute("name"),
-                    element.Name.LocalName,
-                    io?.Element(XName.Get("input", GaiaNamespace))?.Value,
-                    io?.Element(XName.Get("output", GaiaNamespace))?.Value);
-            })
+            .DistinctBy(element => (string?)element.Attribute("id"))
+            .Select(ToElementData)
             .ToList();
         var tasks = elements
             .Where(element => IsTaskType(element.ElementType))
@@ -116,11 +109,22 @@ public static class BpmnXml
         && element.Attribute("id") is not null
         && !element.Name.LocalName.EndsWith("Flow", StringComparison.Ordinal)
         && element.Name.LocalName is not "process"
-            and not "lane"
             and not "laneSet"
+            and not "childLaneSet"
             and not "association"
             and not "textAnnotation"
             and not "group";
+
+    private static BpmnElementData ToElementData(XElement element)
+    {
+        var io = element.Descendants(XName.Get("io", GaiaNamespace)).FirstOrDefault();
+        return new BpmnElementData(
+            (string?)element.Attribute("id") ?? throw new InvalidDataException("BPMN task is missing an id."),
+            (string?)element.Attribute("name"),
+            element.Name.LocalName,
+            io?.Element(XName.Get("input", GaiaNamespace))?.Value,
+            io?.Element(XName.Get("output", GaiaNamespace))?.Value);
+    }
 
     private static bool IsTaskType(string elementType) =>
         elementType.EndsWith("Task", StringComparison.Ordinal)

@@ -59,6 +59,41 @@ public sealed class PropertyTests
     }
 
     [Fact]
+    public void BpmnXmlParsesLanesAndParticipantsAsEditableElements()
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+              <collaboration id="Collaboration_1">
+                <participant id="Pool_Main" name="Unidade" processRef="Process_1" />
+                <participant id="Pool_Audit" name="Auditoria" />
+              </collaboration>
+              <process id="Process_1" name="Order">
+                <laneSet id="LaneSet_1">
+                  <lane id="Lane_A" name="Atendimento">
+                    <flowNodeRef>Task_1</flowNodeRef>
+                    <childLaneSet id="LaneSet_2">
+                      <lane id="Lane_A1" name="Triagem" />
+                    </childLaneSet>
+                  </lane>
+                  <lane id="Lane_B" name="Analise" />
+                </laneSet>
+                <task id="Task_1" name="Review" />
+              </process>
+            </definitions>
+            """));
+
+        var parsed = BpmnXml.Parse(stream, "order.bpmn");
+
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Pool_Main" && element.ElementType == "participant");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Pool_Audit" && element.Name == "Auditoria");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_A" && element.ElementType == "lane");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_A1" && element.Name == "Triagem");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_B");
+        Assert.DoesNotContain(parsed.Elements, element => element.ElementType is "laneSet" or "childLaneSet");
+        Assert.Single(parsed.Tasks);
+    }
+
+    [Fact]
     public void BpmnXmlRejectsDtd()
     {
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""

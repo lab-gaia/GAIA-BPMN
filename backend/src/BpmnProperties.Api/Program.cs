@@ -3,6 +3,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 using System.Text.Encodings.Web;
 using System.Text.Unicode;
 using BpmnProperties.Application;
@@ -528,9 +529,11 @@ processes.MapGet("/{processId:guid}/diagram", async (Guid processId, bool? downl
         return Results.NotFound();
     }
 });
-processes.MapGet("/{processId:guid}/tasks", async (Guid processId, AppDbContext db, CancellationToken cancellationToken) =>
+processes.MapGet("/{processId:guid}/tasks", async (Guid processId, AppDbContext db, IObjectStorage storage, CancellationToken cancellationToken) =>
 {
-    if (!await db.Processes.AnyAsync(x => x.Id == processId, cancellationToken)) return Results.NotFound();
+    var process = await db.Processes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == processId, cancellationToken);
+    if (process is null) return Results.NotFound();
+    await EnsureDiagramElementsAsync(process, db, storage, cancellationToken);
     var inputId = await db.PropertyDefinitions.Where(x => x.ProcessId == null && x.Key == "input").Select(x => (Guid?)x.Id).SingleOrDefaultAsync(cancellationToken);
     var outputId = await db.PropertyDefinitions.Where(x => x.ProcessId == null && x.Key == "output").Select(x => (Guid?)x.Id).SingleOrDefaultAsync(cancellationToken);
     var elements = await db.Elements.AsNoTracking().Include(x => x.Attachments).Include(x => x.PropertyValues)
@@ -718,6 +721,42 @@ static void UpsertValue(AppDbContext db, BpmnElement element, PropertyDefinition
 static bool IsTaskElement(string elementType) =>
     elementType.EndsWith("Task", StringComparison.Ordinal)
     || elementType is "task" or "subProcess" or "callActivity";
+
+static async Task EnsureDiagramElementsAsync(Process process, AppDbContext db, IObjectStorage storage, CancellationToken cancellationToken)
+{
+    if (string.IsNullOrWhiteSpace(process.DiagramObjectKey)) return;
+    try
+    {
+        await using var source = await storage.GetAsync(process.DiagramObjectKey, cancellationToken);
+        var parsed = BpmnXml.Parse(source, process.FileName);
+        var existingIds = await db.Elements.AsNoTracking()
+            .Where(x => x.ProcessId == process.Id)
+            .Select(x => x.ExternalElementId)
+            .ToListAsync(cancellationToken);
+        var existing = existingIds.ToHashSet(StringComparer.Ordinal);
+        var added = false;
+        foreach (var parsedElement in parsed.Elements)
+        {
+            if (!existing.Add(parsedElement.ExternalElementId)) continue;
+            db.Elements.Add(new BpmnElement(
+                process.Id,
+                parsedElement.ExternalElementId,
+                parsedElement.ElementType,
+                parsedElement.Name));
+            added = true;
+        }
+        if (added) await db.SaveChangesAsync(cancellationToken);
+    }
+    catch (FileNotFoundException)
+    {
+    }
+    catch (InvalidDataException)
+    {
+    }
+    catch (XmlException)
+    {
+    }
+}
 
 app.Run();
 
