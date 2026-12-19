@@ -13,10 +13,6 @@ import {
 function ProcessCard({ process, onOpen }: { process: Process; onOpen: (process: Process) => void }) {
   return (
     <button type="button" className="process-card" onClick={() => onOpen(process)}>
-      <div className="process-card-top">
-        <span className="process-key-pill">{process.externalKey}</span>
-        <span className="process-task-counter">{process.taskCount} task(s)</span>
-      </div>
       <strong className="process-card-title">{process.name}</strong>
       <span className="process-card-file">{process.suborganizationName}</span>
       <small className="process-card-date">Atualizado em {new Date(process.updatedAt).toLocaleString()}</small>

@@ -851,31 +851,6 @@ select:focus-visible {
   box-shadow: 0 8px 16px rgba(15, 78, 92, 0.1);
 }
 
-.process-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.process-key-pill {
-  background: var(--branco-complementar);
-  color: var(--azul-escuro);
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.process-task-counter {
-  background: rgba(23, 185, 192, 0.15);
-  color: var(--azul-escuro);
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
 .process-card-title {
   min-width: 0;
   width: 100%;
