@@ -25,7 +25,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.Name).HasMaxLength(300).IsRequired();
             entity.HasOne(x => x.Suborganization).WithMany(x => x.Processes).HasForeignKey(x => x.SuborganizationId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => x.SuborganizationId);
-            entity.HasIndex(x => x.ExternalKey).IsUnique();
+            entity.HasIndex(x => x.ExternalKey);
+            entity.HasIndex(x => x.FileName);
         });
 
         modelBuilder.Entity<Organization>(entity =>

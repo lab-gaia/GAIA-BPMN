@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   downloadOrganizationExport,
-  importProcess,
+  importProcesses,
   listOrganizations,
   listProcesses,
   listSuborganizations,
@@ -32,7 +32,8 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importOrganizationId, setImportOrganizationId] = useState("");
   const [importSuborganizationId, setImportSuborganizationId] = useState("");
-  const [importFile, setImportFile] = useState<File>();
+  const [importFiles, setImportFiles] = useState<File[]>([]);
+  const [importProgress, setImportProgress] = useState<string>();
   const [isDownloadingOrganization, setIsDownloadingOrganization] = useState(false);
   const [downloadError, setDownloadError] = useState<string>();
   const [recentProcessIds, setRecentProcessIds] = useState<string[]>(() => {
@@ -52,14 +53,21 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
     enabled: Boolean(importOrganizationId)
   });
   const importer = useMutation({
-    mutationFn: () => importProcess(importFile!, importSuborganizationId),
-    onSuccess: process => {
+    mutationFn: () => importProcesses(importFiles, importSuborganizationId, (completed, total) => {
+      setImportProgress(total > 1 ? `Importando ${completed} de ${total}...` : "Importando...");
+    }),
+    onSuccess: processes => {
       void queryClient.invalidateQueries({ queryKey: ["processes"] });
       setIsImportOpen(false);
-      setImportFile(undefined);
+      setImportFiles([]);
+      setImportProgress(undefined);
       setImportOrganizationId("");
       setImportSuborganizationId("");
-      onOpen(process.id);
+      if (processes.length === 1) onOpen(processes[0].id);
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ["processes"] });
+      setImportProgress(undefined);
     }
   });
 
@@ -76,7 +84,8 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
   function openImport() {
     setImportOrganizationId("");
     setImportSuborganizationId("");
-    setImportFile(undefined);
+    setImportFiles([]);
+    setImportProgress(undefined);
     importer.reset();
     setIsImportOpen(true);
   }
@@ -224,7 +233,7 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
             <div className="modal-header">
               <div>
                 <h2 id="import-title">Importar BPMN</h2>
-                <p className="muted-text">Escolha a organização e o órgão do diagrama.</p>
+                <p className="muted-text">Escolha a organização, o órgão e um ou mais arquivos BPMN.</p>
               </div>
               <button type="button" className="modal-close" aria-label="Fechar" onClick={() => setIsImportOpen(false)}>×</button>
             </div>
@@ -247,9 +256,19 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
                 </select>
               </label>
               <label className="form-label">
-                Arquivo BPMN
-                <input type="file" accept=".bpmn" onChange={event => setImportFile(event.target.files?.[0])} />
+                Arquivos BPMN
+                <input
+                  type="file"
+                  accept=".bpmn"
+                  multiple
+                  onChange={event => setImportFiles(Array.from(event.target.files ?? []))}
+                />
               </label>
+              {importFiles.length > 0 && (
+                <ul className="import-file-list">
+                  {importFiles.map(file => <li key={`${file.name}-${file.size}-${file.lastModified}`}>{file.name}</li>)}
+                </ul>
+              )}
             </div>
             {importer.error && <p className="error">{importer.error.message}</p>}
             <div className="modal-actions">
@@ -257,10 +276,15 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
               <button
                 type="button"
                 className="btn-primary"
-                disabled={importer.isPending || !importSuborganizationId || !importFile}
-                onClick={() => importer.mutate()}
+                disabled={importer.isPending || !importSuborganizationId || importFiles.length === 0}
+                onClick={() => {
+                  setImportProgress(importFiles.length > 1 ? `Importando 0 de ${importFiles.length}...` : "Importando...");
+                  importer.mutate();
+                }}
               >
-                {importer.isPending ? "Importando..." : "Importar BPMN"}
+                {importer.isPending
+                  ? (importProgress ?? "Importando...")
+                  : importFiles.length > 1 ? `Importar ${importFiles.length} BPMNs` : "Importar BPMN"}
               </button>
             </div>
           </section>

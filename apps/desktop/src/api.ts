@@ -312,6 +312,28 @@ export async function importProcess(file: File, suborganizationId?: string): Pro
   return processSchema.parse(await (await request("/api/v1/processes/import", { method: "POST", body: form })).json());
 }
 
+export async function importProcesses(
+  files: File[],
+  suborganizationId: string,
+  onProgress?: (completed: number, total: number) => void
+): Promise<Process[]> {
+  const imported: Process[] = [];
+  const failures: string[] = [];
+  for (const [index, file] of files.entries()) {
+    try {
+      imported.push(await importProcess(file, suborganizationId));
+    } catch (error) {
+      failures.push(`${file.name}: ${error instanceof Error ? error.message : "falha na importação"}`);
+    }
+    onProgress?.(index + 1, files.length);
+  }
+  if (failures.length > 0) {
+    const importedLabel = imported.length === 1 ? "1 BPMN importado" : `${imported.length} BPMNs importados`;
+    throw new Error(`${importedLabel}. Falha em ${failures.length}: ${failures.join(" | ")}`);
+  }
+  return imported;
+}
+
 export async function getDiagram(id: string): Promise<string> {
   return await (await request(`/api/v1/processes/${id}/diagram`)).text();
 }

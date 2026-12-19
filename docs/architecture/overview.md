@@ -10,6 +10,6 @@ GAIA BPMN is a modular monolith. The desktop client is an Electron/React applica
 - **API**: HTTP transport, Problem Details, authentication composition, and OpenAPI.
 - **Desktop**: BPMN import/viewing, Input/Output editing, attachment management, and BPMN download. It never accesses the server filesystem directly.
 
-The external BPMN editor contract is identifier-based. A process has a stable external key and elements have identifiers scoped to their process. The API never assumes BPMN element IDs are globally unique.
+The external BPMN editor contract is identifier-based. A process keeps the BPMN process id as its external key, and reimport matches the original file name so two diagrams can share the same XML process id. Elements have identifiers scoped to their process. The API never assumes BPMN process or element IDs are globally unique.
 
 Imported diagrams are stored in the API's local `storage/` directory and indexed in PostgreSQL. XML parsing prohibits DTDs and limits input files to 10 MB. Task Input/Output is persisted both relationally and as a GAIA extension so downloaded files retain the values.

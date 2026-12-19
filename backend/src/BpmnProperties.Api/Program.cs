@@ -88,6 +88,19 @@ using (var scope = app.Services.CreateScope())
     {
         app.Logger.LogWarning(ex, "Could not ensure users table or seed admin user on startup.");
     }
+
+    try
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            DROP INDEX IF EXISTS "IX_processes_ExternalKey";
+            CREATE INDEX IF NOT EXISTS "IX_processes_ExternalKey" ON processes ("ExternalKey");
+            CREATE INDEX IF NOT EXISTS "IX_processes_FileName" ON processes ("FileName");
+            """);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Could not relax the process ExternalKey uniqueness constraint on startup.");
+    }
 }
 
 app.UseExceptionHandler();
@@ -398,10 +411,23 @@ processes.MapPost("/import", async (HttpRequest request, AppDbContext db, IObjec
     {
         return Results.BadRequest(exception.Message);
     }
+    var storedFileName = Path.GetFileName(file.FileName);
     var process = await db.Processes
         .Include(x => x.Elements)
         .ThenInclude(x => x.PropertyValues)
-        .SingleOrDefaultAsync(x => x.ExternalKey == parsed.ExternalKey, cancellationToken);
+        .Where(x => x.FileName != null && x.FileName.ToLower() == storedFileName.ToLower())
+        .OrderByDescending(x => x.UpdatedAt)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (process is null)
+    {
+        var unnamedMatches = await db.Processes
+            .Include(x => x.Elements)
+            .ThenInclude(x => x.PropertyValues)
+            .Where(x => x.FileName == null && x.ExternalKey == parsed.ExternalKey)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+        if (unnamedMatches.Count == 1) process = unnamedMatches[0];
+    }
     if (process is null)
     {
         process = new Process(parsed.ExternalKey, parsed.Name);

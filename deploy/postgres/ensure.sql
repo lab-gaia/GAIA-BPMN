@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS processes (
     "CreatedAt" timestamptz NOT NULL,
     "UpdatedAt" timestamptz NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS "IX_processes_ExternalKey" ON processes ("ExternalKey");
+DROP INDEX IF EXISTS "IX_processes_ExternalKey";
+CREATE INDEX IF NOT EXISTS "IX_processes_ExternalKey" ON processes ("ExternalKey");
 
 CREATE TABLE IF NOT EXISTS bpmn_elements (
     "Id" uuid PRIMARY KEY,
@@ -89,6 +90,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_property_values_ElementId_PropertyDefiniti
 
 ALTER TABLE processes ADD COLUMN IF NOT EXISTS "DiagramObjectKey" varchar(500);
 ALTER TABLE processes ADD COLUMN IF NOT EXISTS "FileName" varchar(300);
+CREATE INDEX IF NOT EXISTS "IX_processes_FileName" ON processes ("FileName");
 ALTER TABLE processes ADD COLUMN IF NOT EXISTS "SuborganizationId" uuid;
 UPDATE processes SET "SuborganizationId" = '00000000-0000-0000-0000-000000000002'
 WHERE "SuborganizationId" IS NULL;

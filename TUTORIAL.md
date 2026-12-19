@@ -48,7 +48,7 @@ Abra o endereço mostrado pelo Vite.
    - **Usuário**: `admin`
    - **Senha**: `admin123`
 3. Como **Mestre (`Admin`)**:
-   - Clique em **+ Importar BPMN** na tela de Processos e selecione um arquivo `.bpmn`.
+   - Clique em **+ Importar BPMN** na tela de Processos e selecione um ou mais arquivos `.bpmn`.
    - Clique em uma task no diagrama para editar **Input**, **Output**, adicionar/remover anexos e clicar em **Salvar**.
    - Acesse **Configurações (Settings)** na barra lateral para alterar foto de perfil, nome de exibição, senha, URL da API e gerenciar usuários convidados (criar novos usuários, resetar senhas ou remover convidados).
 4. Como **Convidado (`Guest`)**:

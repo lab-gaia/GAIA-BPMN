@@ -786,6 +786,15 @@ select:focus-visible {
   gap: 14px;
 }
 
+.import-file-list {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--cinza-complementar);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+}
+
 .modal-actions {
   justify-content: flex-end;
 }
