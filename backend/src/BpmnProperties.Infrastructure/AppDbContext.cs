@@ -14,6 +14,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<PropertyValue> PropertyValues => Set<PropertyValue>();
     public DbSet<ElementAttachment> ElementAttachments => Set<ElementAttachment>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<LoginAttempt> LoginAttempts => Set<LoginAttempt>();
+    public DbSet<BlockedIp> BlockedIps => Set<BlockedIp>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -130,6 +132,34 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.CreatedAt).IsRequired();
             entity.Property(x => x.UpdatedAt).IsRequired();
             entity.HasIndex(x => x.Username).IsUnique();
+        });
+
+        modelBuilder.Entity<LoginAttempt>(entity =>
+        {
+            entity.ToTable("login_attempts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.OccurredAt).IsRequired();
+            entity.Property(x => x.Ip).HasMaxLength(45);
+            entity.Property(x => x.Username).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Success).IsRequired();
+            entity.HasIndex(x => new { x.Username, x.OccurredAt });
+            entity.HasIndex(x => new { x.Ip, x.OccurredAt });
+        });
+
+        modelBuilder.Entity<BlockedIp>(entity =>
+        {
+            entity.ToTable("blocked_ips");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Ip).HasMaxLength(45).IsRequired();
+            entity.Property(x => x.Source).HasMaxLength(16).IsRequired();
+            entity.Property(x => x.HitCount).IsRequired();
+            entity.Property(x => x.FirstSeenAt).IsRequired();
+            entity.Property(x => x.LastSeenAt).IsRequired();
+            entity.Property(x => x.LastUri).HasMaxLength(512).IsRequired();
+            entity.Property(x => x.LastUserAgent).HasMaxLength(512).IsRequired();
+            entity.HasIndex(x => x.Ip).IsUnique();
+            entity.HasIndex(x => x.LastSeenAt);
+            entity.HasIndex(x => x.HitCount);
         });
     }
 }

@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { fetchAvatarBlobUrl, User } from "../api";
 
-export type NavSection = "processes" | "registrations" | "settings";
+export type NavSection = "processes" | "registrations" | "security" | "settings";
 
 export function AppLayout({
   activeSection,
@@ -53,7 +53,12 @@ export function AppLayout({
 
   const navItems: Array<{ id: NavSection; label: string }> = [
     { id: "processes", label: "Processos" },
-    ...(user.role === "Admin" ? [{ id: "registrations" as const, label: "Cadastros" }] : []),
+    ...(user.role === "Admin"
+      ? [
+          { id: "registrations" as const, label: "Cadastros" },
+          { id: "security" as const, label: "Segurança" }
+        ]
+      : []),
     { id: "settings", label: "Configurações" }
   ];
 

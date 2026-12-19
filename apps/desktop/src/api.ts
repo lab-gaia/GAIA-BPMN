@@ -389,3 +389,112 @@ export async function printAttachment(id: string): Promise<void> {
   printWindow.addEventListener("load", () => printWindow.print(), { once: true });
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+const idValueSchema = z.union([z.string(), z.number()]).transform(value => String(value));
+
+const loginAttemptSchema = z.object({
+  id: idValueSchema,
+  occurredAt: z.string(),
+  ip: z.string().nullable().optional(),
+  username: z.string().nullable().optional(),
+  success: z.boolean(),
+  httpStatus: z.number().nullable().optional(),
+  httpStatusLabel: z.string().nullable().optional()
+});
+
+const blockedIpSchema = z.object({
+  id: idValueSchema,
+  ip: z.string(),
+  source: z.enum(["manual", "firehol", "ambos"]),
+  hitCount: z.number(),
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+  lastUri: z.string().nullable().optional(),
+  lastUserAgent: z.string().nullable().optional()
+});
+
+function pagedSchema<T extends z.ZodTypeAny>(itemSchema: T) {
+  return z.object({
+    count: z.number(),
+    page: z.number(),
+    pageSize: z.number(),
+    items: z.array(itemSchema)
+  });
+}
+
+const loginAttemptPageSchema = pagedSchema(loginAttemptSchema);
+const blockedIpPageSchema = pagedSchema(blockedIpSchema);
+const blockedIpSummarySchema = z.object({
+  ipsUnicos: z.number(),
+  hits24h: z.number()
+});
+
+export type LoginAttempt = z.infer<typeof loginAttemptSchema>;
+export type LoginAttemptPage = z.infer<typeof loginAttemptPageSchema>;
+export type BlockedIp = z.infer<typeof blockedIpSchema>;
+export type BlockedIpPage = z.infer<typeof blockedIpPageSchema>;
+export type BlockedIpSummary = z.infer<typeof blockedIpSummarySchema>;
+export type LoginAttemptOrderBy = "occurredAt" | "ip" | "username" | "success" | "httpStatus";
+export type BlockedIpOrderBy = "lastSeenAt" | "firstSeenAt" | "ip" | "hitCount" | "source";
+export type OrderDir = "asc" | "desc";
+export type BlockedIpSource = BlockedIp["source"];
+
+export type ListLoginAttemptsQuery = {
+  page?: number;
+  pageSize?: number;
+  username?: string;
+  ip?: string;
+  success?: boolean;
+  httpStatus?: number;
+  ordering?: string;
+};
+
+export type ListBlockedIpsQuery = {
+  page?: number;
+  pageSize?: number;
+  ip?: string;
+  source?: BlockedIpSource;
+  ordering?: string;
+};
+
+export function toOrdering(field: string, dir: OrderDir): string {
+  return dir === "desc" ? `-${field}` : field;
+}
+
+function toQueryString(params: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === "") continue;
+    search.set(key, String(value));
+  }
+  const query = search.toString();
+  return query ? `?${query}` : "";
+}
+
+export async function listLoginAttempts(query: ListLoginAttemptsQuery = {}): Promise<LoginAttemptPage> {
+  const path = `/api/v1/security/login-attempts${toQueryString({
+    page: query.page,
+    pageSize: query.pageSize,
+    username: query.username,
+    ip: query.ip,
+    success: query.success,
+    httpStatus: query.httpStatus,
+    ordering: query.ordering
+  })}`;
+  return loginAttemptPageSchema.parse(await (await request(path)).json());
+}
+
+export async function listBlockedIps(query: ListBlockedIpsQuery = {}): Promise<BlockedIpPage> {
+  const path = `/api/v1/security/blocked-ips${toQueryString({
+    page: query.page,
+    pageSize: query.pageSize,
+    ip: query.ip,
+    source: query.source,
+    ordering: query.ordering
+  })}`;
+  return blockedIpPageSchema.parse(await (await request(path)).json());
+}
+
+export async function getBlockedIpsSummary(): Promise<BlockedIpSummary> {
+  return blockedIpSummarySchema.parse(await (await request("/api/v1/security/blocked-ips/summary")).json());
+}

@@ -9,8 +9,10 @@ using System.Text.Unicode;
 using BpmnProperties.Application;
 using BpmnProperties.Domain;
 using BpmnProperties.Infrastructure;
+using System.Net;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -53,6 +55,18 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("AdminOnly", policy => policy.RequireAuthenticatedUser().RequireRole(UserRole.Admin.ToString()));
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("192.168.0.0"), 16));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("127.0.0.0"), 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("fd00::"), 8));
+});
 
 var app = builder.Build();
 
@@ -104,6 +118,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
 {
@@ -118,15 +133,26 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).WithName("Health").AllowAnonymous();
 
 var auth = app.MapGroup("/api/v1/auth");
-auth.MapPost("/login", async (LoginRequest request, AppDbContext db, CancellationToken cancellationToken) =>
+auth.MapPost("/login", async (LoginRequest request, HttpContext http, AppDbContext db, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password))
         return Results.BadRequest("Usuário e senha são obrigatórios.");
 
     var normalizedUsername = request.Username.Trim().ToLowerInvariant();
+    var clientIp = ResolveClientIp(http);
+
+    if (await IsLoginLockedAsync(db, normalizedUsername, clientIp, cancellationToken))
+    {
+        await RecordLoginAttemptAsync(db, clientIp, normalizedUsername, success: false, StatusCodes.Status429TooManyRequests, cancellationToken);
+        return Results.Json(new { detail = LoginLockout.LockedDetail }, statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
     var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Username == normalizedUsername, cancellationToken);
     if (user is null || !PasswordHasher.Verify(request.Password, user.PasswordHash))
+    {
+        await RecordLoginAttemptAsync(db, clientIp, normalizedUsername, success: false, StatusCodes.Status401Unauthorized, cancellationToken);
         return Results.Problem(title: "Credenciais inválidas", detail: "Usuário ou senha incorretos.", statusCode: StatusCodes.Status401Unauthorized);
+    }
 
     var claims = new[]
     {
@@ -144,8 +170,90 @@ auth.MapPost("/login", async (LoginRequest request, AppDbContext db, Cancellatio
         signingCredentials: credentials);
     var tokenString = new JwtSecurityTokenHandler().WriteToken(token);
 
+    await RecordLoginAttemptAsync(db, clientIp, normalizedUsername, success: true, StatusCodes.Status200OK, cancellationToken);
     return Results.Ok(new LoginResponse(tokenString, ToUserResponse(user)));
 }).AllowAnonymous();
+
+app.MapPost("/api/v1/internal/ip-bloqueado", async (HttpContext http, AppDbContext db, CancellationToken cancellationToken) =>
+{
+    var expected = builder.Configuration["INTERNAL_BLOCK_TOKEN"]
+        ?? builder.Configuration["Auth:InternalBlockToken"]
+        ?? builder.Configuration["Security:InternalBlockToken"]
+        ?? string.Empty;
+    var received = http.Request.Headers["X-Internal-Token"].ToString();
+    if (!SecurityAccess.TokensMatch(expected, received))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var ip = SecurityAccess.NormalizeIp(http.Request.Headers["X-Real-IP"].ToString());
+    if (ip is null) return Results.StatusCode(StatusCodes.Status400BadRequest);
+
+    var source = http.Request.Headers["X-Block-Source"].ToString();
+    var lastUri = http.Request.Headers["X-Original-URI"].ToString();
+    var lastUserAgent = http.Request.Headers.UserAgent.ToString();
+
+    var existing = await db.BlockedIps.SingleOrDefaultAsync(x => x.Ip == ip, cancellationToken);
+    if (existing is null)
+    {
+        db.BlockedIps.Add(new BlockedIp(ip, source, lastUri, lastUserAgent));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            existing = await db.BlockedIps.SingleOrDefaultAsync(x => x.Ip == ip, cancellationToken);
+            if (existing is null) throw;
+            existing.RecordHit(source, lastUri, lastUserAgent);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+    else
+    {
+        existing.RecordHit(source, lastUri, lastUserAgent);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    return Results.NoContent();
+}).AllowAnonymous();
+
+var security = app.MapGroup("/api/v1/security").RequireAuthorization("AdminOnly");
+security.MapGet("/login-attempts", async (
+    string? username, string? ip, bool? success, int? httpStatus,
+    string? ordering, int? page, int? pageSize,
+    AppDbContext db, CancellationToken cancellationToken) =>
+{
+    var (resolvedPage, resolvedPageSize) = SecurityAccess.ClampPaging(page, pageSize);
+    var query = db.LoginAttempts.AsNoTracking()
+        .FilterLoginAttempts(username, ip, success, httpStatus)
+        .OrderLoginAttempts(ordering);
+    var count = await query.CountAsync(cancellationToken);
+    var rows = await query
+        .Skip((resolvedPage - 1) * resolvedPageSize)
+        .Take(resolvedPageSize)
+        .ToListAsync(cancellationToken);
+    var items = rows.Select(x => new LoginAttemptResponse(
+        x.Id, x.OccurredAt, x.Ip, x.Username, x.Success, x.HttpStatus, SecurityAccess.HttpStatusLabel(x.HttpStatus))).ToList();
+    return Results.Ok(new PagedResponse<LoginAttemptResponse>(count, resolvedPage, resolvedPageSize, items));
+});
+security.MapGet("/blocked-ips", async (
+    string? ip, string? source, string? ordering, int? page, int? pageSize,
+    AppDbContext db, CancellationToken cancellationToken) =>
+{
+    var (resolvedPage, resolvedPageSize) = SecurityAccess.ClampPaging(page, pageSize);
+    var query = db.BlockedIps.AsNoTracking()
+        .FilterBlockedIps(ip, source)
+        .OrderBlockedIps(ordering);
+    var count = await query.CountAsync(cancellationToken);
+    var items = await query
+        .Skip((resolvedPage - 1) * resolvedPageSize)
+        .Take(resolvedPageSize)
+        .Select(x => new BlockedIpResponse(
+            x.Id, x.Ip, x.Source, x.HitCount, x.FirstSeenAt, x.LastSeenAt, x.LastUri, x.LastUserAgent))
+        .ToListAsync(cancellationToken);
+    return Results.Ok(new PagedResponse<BlockedIpResponse>(count, resolvedPage, resolvedPageSize, items));
+});
+security.MapGet("/blocked-ips/summary", GetBlockedIpSummary);
+security.MapGet("/blocked-ips/resumo", GetBlockedIpSummary);
 
 var me = app.MapGroup("/api/v1/me").RequireAuthorization();
 me.MapGet("/", async (ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken) =>
@@ -692,6 +800,39 @@ elements.MapPut("/{elementId:guid}/properties/{propertyId:guid}", async (Guid el
     await db.SaveChangesAsync(cancellationToken);
     return Results.NoContent();
 }).RequireAuthorization("AdminOnly");
+
+static string? ResolveClientIp(HttpContext http) =>
+    SecurityAccess.NormalizeIp(http.Request.Headers["X-Forwarded-For"].ToString())
+    ?? SecurityAccess.NormalizeIp(http.Request.Headers["X-Real-IP"].ToString())
+    ?? SecurityAccess.NormalizeIp(http.Connection.RemoteIpAddress?.ToString());
+
+static async Task<bool> IsLoginLockedAsync(AppDbContext db, string username, string? ip, CancellationToken cancellationToken)
+{
+    var since = DateTimeOffset.UtcNow - LoginLockout.Window;
+    var failed = db.LoginAttempts.AsNoTracking().Where(x => !x.Success && x.OccurredAt >= since);
+    if (!string.IsNullOrEmpty(username)
+        && await failed.CountAsync(x => x.Username == username, cancellationToken) >= LoginLockout.MaxFailedAttempts)
+        return true;
+    if (!string.IsNullOrEmpty(ip)
+        && await failed.CountAsync(x => x.Ip == ip, cancellationToken) >= LoginLockout.MaxFailedAttempts)
+        return true;
+    return false;
+}
+
+static async Task RecordLoginAttemptAsync(
+    AppDbContext db, string? ip, string username, bool success, int httpStatus, CancellationToken cancellationToken)
+{
+    db.LoginAttempts.Add(new LoginAttempt(ip, username, success, httpStatus));
+    await db.SaveChangesAsync(cancellationToken);
+}
+
+static async Task<IResult> GetBlockedIpSummary(AppDbContext db, CancellationToken cancellationToken)
+{
+    var since = DateTimeOffset.UtcNow.AddHours(-24);
+    var ipsUnicos = await db.BlockedIps.CountAsync(cancellationToken);
+    var hits24h = await db.BlockedIps.CountAsync(x => x.LastSeenAt >= since, cancellationToken);
+    return Results.Ok(new BlockedIpSummaryResponse(ipsUnicos, hits24h));
+}
 
 static Guid? GetCurrentUserId(ClaimsPrincipal principal)
 {

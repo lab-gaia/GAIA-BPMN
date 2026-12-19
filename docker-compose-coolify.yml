@@ -38,6 +38,7 @@ services:
       Auth__AdminDisplayName: ${AUTH_ADMIN_DISPLAY_NAME:-Administrador}
       Cors__AllowedOrigins__0: ${SERVICE_URL_NGINX:-http://localhost}
       Cors__AllowedOrigins__1: ${CORS_ALLOWED_ORIGIN_DEV:-http://localhost:5173}
+      INTERNAL_BLOCK_TOKEN: ${INTERNAL_BLOCK_TOKEN}
     volumes:
       - gaia-bpmn-storage:/app/storage
     depends_on:
@@ -52,6 +53,8 @@ services:
       args:
         VITE_API_URL: ""
     container_name: gaia-bpmn-nginx
+    environment:
+      INTERNAL_BLOCK_TOKEN: ${INTERNAL_BLOCK_TOKEN}
     depends_on:
       api:
         condition: service_started

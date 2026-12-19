@@ -7,6 +7,7 @@ import { Login } from "./pages/Login";
 import { ProcessView } from "./pages/ProcessView";
 import { Settings } from "./pages/Settings";
 import { Registrations } from "./pages/Registrations";
+import { Security } from "./pages/Security";
 
 const queryClient = new QueryClient();
 
@@ -100,6 +101,8 @@ function Shell() {
     >
       {activeSection === "registrations" ? (
         <Registrations />
+      ) : activeSection === "security" && user.role === "Admin" ? (
+        <Security />
       ) : activeSection === "settings" ? (
         <Settings
           user={user}

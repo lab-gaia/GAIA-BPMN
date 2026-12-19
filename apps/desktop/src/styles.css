@@ -1118,6 +1118,26 @@ select:focus-visible {
   overflow: hidden;
 }
 
+.settings-container {
+  display: grid;
+  gap: 20px;
+}
+
+.settings-card {
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid var(--azul-primario);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+  padding: 20px;
+}
+
+.settings-card-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  color: var(--azul-primario);
+}
+
 .form-card-wide {
   grid-column: 1 / -1;
   border-top-color: var(--azul-ciano);
@@ -1221,6 +1241,63 @@ select:focus-visible {
   text-transform: uppercase;
   font-size: 11px;
   letter-spacing: 0.03em;
+}
+
+.users-table th button {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+
+.users-table th button:hover {
+  color: var(--branco-complementar);
+}
+
+.security-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 16px 0 20px;
+}
+
+.security-summary {
+  margin: 16px 0 4px;
+}
+
+.security-table-wrap {
+  overflow-x: auto;
+}
+
+.security-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.security-nowrap {
+  white-space: nowrap;
+}
+
+.security-uri {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.security-result-ok {
+  color: var(--azul-ciano);
+  font-weight: 700;
+}
+
+.security-result-fail {
+  color: #dc2626;
+  font-weight: 700;
 }
 
 .user-row-actions {

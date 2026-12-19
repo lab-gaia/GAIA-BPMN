@@ -345,3 +345,95 @@ public sealed class User
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }
+
+public sealed class LoginAttempt
+{
+    private LoginAttempt() { }
+
+    public LoginAttempt(string? ip, string? username, bool success, int? httpStatus)
+    {
+        Id = Guid.NewGuid();
+        OccurredAt = DateTimeOffset.UtcNow;
+        Ip = Truncate(string.IsNullOrWhiteSpace(ip) ? null : ip.Trim(), 45);
+        Username = Truncate((username ?? string.Empty).Trim().ToLowerInvariant(), 100) ?? string.Empty;
+        Success = success;
+        HttpStatus = httpStatus;
+    }
+
+    public Guid Id { get; private set; }
+    public DateTimeOffset OccurredAt { get; private set; }
+    public string? Ip { get; private set; }
+    public string Username { get; private set; } = string.Empty;
+    public bool Success { get; private set; }
+    public int? HttpStatus { get; private set; }
+
+    private static string? Truncate(string? value, int maxLength)
+    {
+        if (value is null) return null;
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+}
+
+public static class BlockedIpSources
+{
+    public const string Manual = "manual";
+    public const string Firehol = "firehol";
+    public const string Ambos = "ambos";
+}
+
+public sealed class BlockedIp
+{
+    private BlockedIp() { }
+
+    public BlockedIp(string ip, string source, string? lastUri, string? lastUserAgent)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) throw new ArgumentException("IP is required.", nameof(ip));
+        Id = Guid.NewGuid();
+        Ip = Truncate(ip.Trim(), 45);
+        Source = NormalizeSource(source);
+        HitCount = 1;
+        FirstSeenAt = DateTimeOffset.UtcNow;
+        LastSeenAt = FirstSeenAt;
+        LastUri = Truncate(lastUri, 512);
+        LastUserAgent = Truncate(lastUserAgent, 512);
+    }
+
+    public Guid Id { get; private set; }
+    public string Ip { get; private set; } = string.Empty;
+    public string Source { get; private set; } = BlockedIpSources.Manual;
+    public int HitCount { get; private set; }
+    public DateTimeOffset FirstSeenAt { get; private set; }
+    public DateTimeOffset LastSeenAt { get; private set; }
+    public string LastUri { get; private set; } = string.Empty;
+    public string LastUserAgent { get; private set; } = string.Empty;
+
+    public void RecordHit(string source, string? lastUri, string? lastUserAgent)
+    {
+        HitCount++;
+        Source = MergeSource(Source, source);
+        LastSeenAt = DateTimeOffset.UtcNow;
+        LastUri = Truncate(lastUri, 512);
+        LastUserAgent = Truncate(lastUserAgent, 512);
+    }
+
+    public static string NormalizeSource(string? source)
+    {
+        var value = (source ?? string.Empty).Trim().ToLowerInvariant();
+        return value is BlockedIpSources.Manual or BlockedIpSources.Firehol or BlockedIpSources.Ambos
+            ? value
+            : BlockedIpSources.Manual;
+    }
+
+    public static string MergeSource(string existing, string incoming)
+    {
+        var current = NormalizeSource(existing);
+        var next = NormalizeSource(incoming);
+        return current == next ? current : BlockedIpSources.Ambos;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        var text = value ?? string.Empty;
+        return text.Length <= maxLength ? text : text[..maxLength];
+    }
+}

@@ -12,6 +12,10 @@ The schema uses UTC timestamps and organizes processes as
 - `property_options`: options for select properties.
 - `property_values`: one value per element and definition, stored as validated JSONB.
 - `users`: local user accounts with unique lowercase `Username`, `DisplayName`, PBKDF2-SHA256 `PasswordHash`, `Role` (`Admin` or `Guest`), and optional local storage avatar metadata (`AvatarObjectKey`, `AvatarContentType`).
+- `login_attempts`: each login records `OccurredAt`, client `Ip` (nullable), lowercase `Username` (max 100, may be empty), `Success`, and `HttpStatus` (nullable). Used for Admin audit and lockout (5 failures in 1 hour per username or IP).
+- `blocked_ips`: unique client `Ip` seen by nginx denylist/FireHOL, with `Source` (`manual`, `firehol`, or `ambos`), `HitCount`, `FirstSeenAt`, `LastSeenAt`, `LastUri`, and `LastUserAgent`. Hits are upserted from `POST /api/v1/internal/ip-bloqueado`.
+
+Login attempt rows and blocked-IP hits are operational security records. They are retained indefinitely unless the data controller approves a purge; there is no automatic TTL. Treat IP addresses and attempted usernames as personal data under LGPD when planning retention or export.
 
 The unique constraint on `(process_id, external_element_id)` prevents accidental cross-process collisions. Property definitions use a stable key and a controlled data type enum. Property values are not a universal key/value store: the relational links and definition type provide integrity, while JSONB supports the different scalar and collection shapes.
 

@@ -71,3 +71,23 @@ public sealed record UpdateProfileRequest(string DisplayName);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record CreateUserRequest(string Username, string DisplayName, string Password, string Role);
 public sealed record ResetPasswordRequest(string NewPassword);
+
+public sealed record PagedResponse<T>(int Count, int Page, int PageSize, IReadOnlyList<T> Items);
+public sealed record LoginAttemptResponse(
+    Guid Id,
+    DateTimeOffset OccurredAt,
+    string? Ip,
+    string Username,
+    bool Success,
+    int? HttpStatus,
+    string? HttpStatusLabel);
+public sealed record BlockedIpResponse(
+    Guid Id,
+    string Ip,
+    string Source,
+    int HitCount,
+    DateTimeOffset FirstSeenAt,
+    DateTimeOffset LastSeenAt,
+    string LastUri,
+    string LastUserAgent);
+public sealed record BlockedIpSummaryResponse(int IpsUnicos, int Hits24h);

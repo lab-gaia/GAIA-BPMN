@@ -212,4 +212,57 @@ public sealed class PropertyTests
         Assert.False(PasswordHasher.Verify("admin123", user.PasswordHash));
         Assert.True(PasswordHasher.Verify("novaSenha456", user.PasswordHash));
     }
+
+    [Fact]
+    public void LoginAttemptNormalizesUsernameAndTruncates()
+    {
+        var longName = new string('A', 120);
+        var attempt = new LoginAttempt("  10.0.0.1  ", longName, false, 401);
+
+        Assert.Equal("10.0.0.1", attempt.Ip);
+        Assert.Equal(new string('a', 100), attempt.Username);
+        Assert.False(attempt.Success);
+        Assert.Equal(401, attempt.HttpStatus);
+
+        var empty = new LoginAttempt(null, "  ", true, 200);
+        Assert.Null(empty.Ip);
+        Assert.Equal(string.Empty, empty.Username);
+        Assert.True(empty.Success);
+    }
+
+    [Fact]
+    public void BlockedIpRecordsHitsAndMergesSource()
+    {
+        var blocked = new BlockedIp("1.2.3.4", "unknown", null, null);
+        Assert.Equal("1.2.3.4", blocked.Ip);
+        Assert.Equal(BlockedIpSources.Manual, blocked.Source);
+        Assert.Equal(1, blocked.HitCount);
+        Assert.Equal(string.Empty, blocked.LastUri);
+        Assert.Equal(string.Empty, blocked.LastUserAgent);
+
+        blocked.RecordHit("firehol", "/api/v1/auth/login", "agent");
+        Assert.Equal(2, blocked.HitCount);
+        Assert.Equal(BlockedIpSources.Ambos, blocked.Source);
+        Assert.Equal("/api/v1/auth/login", blocked.LastUri);
+        Assert.Equal("agent", blocked.LastUserAgent);
+
+        blocked.RecordHit("firehol", "/x", "y");
+        Assert.Equal(3, blocked.HitCount);
+        Assert.Equal(BlockedIpSources.Ambos, blocked.Source);
+    }
+
+    [Fact]
+    public void SecurityAccessHelpersMatchTokensAndFormatStatus()
+    {
+        Assert.False(SecurityAccess.TokensMatch("", "secret"));
+        Assert.False(SecurityAccess.TokensMatch(null, "secret"));
+        Assert.True(SecurityAccess.TokensMatch("token", "token"));
+        Assert.False(SecurityAccess.TokensMatch("token", "other"));
+        Assert.Equal("10.1.2.3", SecurityAccess.NormalizeIp("10.1.2.3, 10.0.0.1"));
+        Assert.Equal("401 -- Unauthorized", SecurityAccess.HttpStatusLabel(401));
+        Assert.Equal("429 -- Too Many Requests", SecurityAccess.HttpStatusLabel(429));
+        var (page, pageSize) = SecurityAccess.ClampPaging(0, 500);
+        Assert.Equal(1, page);
+        Assert.Equal(100, pageSize);
+    }
 }
