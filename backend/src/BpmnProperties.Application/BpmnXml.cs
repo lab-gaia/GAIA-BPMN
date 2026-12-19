@@ -45,12 +45,12 @@ public static class BpmnXml
         var name = !string.IsNullOrWhiteSpace(fileTitle)
             ? fileTitle
             : !string.IsNullOrWhiteSpace(xmlName) ? xmlName : externalKey;
-        var elements = processes.SelectMany(x => x.Descendants())
-            .Concat(document.Descendants().Where(x => x.Name.LocalName == "participant"))
+        var elements = document.Descendants()
             .Where(IsBusinessElement)
             .DistinctBy(element => (string?)element.Attribute("id"))
             .Select(ToElementData)
             .ToList();
+        elements.AddRange(CreateLabelElements(elements).ToList());
         var tasks = elements
             .Where(element => IsTaskType(element.ElementType))
             .Select(element => new BpmnTask(
@@ -107,13 +107,21 @@ public static class BpmnXml
     private static bool IsBusinessElement(XElement element) =>
         element.Name.NamespaceName == BpmnNamespace
         && element.Attribute("id") is not null
-        && !element.Name.LocalName.EndsWith("Flow", StringComparison.Ordinal)
         && element.Name.LocalName is not "process"
-            and not "laneSet"
-            and not "childLaneSet"
-            and not "association"
-            and not "textAnnotation"
-            and not "group";
+            and not "definitions"
+            and not "collaboration";
+
+    private static IEnumerable<BpmnElementData> CreateLabelElements(IReadOnlyList<BpmnElementData> elements)
+    {
+        var ids = elements.Select(x => x.ExternalElementId).ToHashSet(StringComparer.Ordinal);
+        foreach (var element in elements)
+        {
+            if (element.ElementType is "label") continue;
+            var labelId = $"{element.ExternalElementId}_label";
+            if (!ids.Add(labelId)) continue;
+            yield return new BpmnElementData(labelId, element.Name, "label", null, null);
+        }
+    }
 
     private static BpmnElementData ToElementData(XElement element)
     {

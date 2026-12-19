@@ -659,17 +659,27 @@ processes.MapPut("/{processId:guid}/tasks", async (Guid processId, SaveTasksRequ
     if (process?.DiagramObjectKey is null) return Results.NotFound();
     var definitions = await db.PropertyDefinitions.Where(x => x.ProcessId == null && (x.Key == "input" || x.Key == "output")).ToDictionaryAsync(x => x.Key, cancellationToken);
     var values = new Dictionary<string, (string? Input, string? Output)>();
+    await using var source = await storage.GetAsync(process.DiagramObjectKey, cancellationToken);
+    var parsed = BpmnXml.Parse(source, process.FileName);
     foreach (var item in request.Tasks)
     {
         var element = process.Elements.SingleOrDefault(x => x.ExternalElementId == item.ExternalElementId);
-        if (element is null) continue;
+        if (element is null)
+        {
+            var parsedElement = parsed.Elements.FirstOrDefault(x => x.ExternalElementId == item.ExternalElementId);
+            if (parsedElement is null) continue;
+            element = new BpmnElement(
+                process.Id,
+                parsedElement.ExternalElementId,
+                parsedElement.ElementType,
+                parsedElement.Name);
+            process.Elements.Add(element);
+        }
         UpsertValue(db, element, definitions.GetValueOrDefault("input"), item.Input);
         UpsertValue(db, element, definitions.GetValueOrDefault("output"), item.Output);
         element.UpdateMetadata(item.Description, item.Resources, item.Instructions);
         values[item.ExternalElementId] = (item.Input, item.Output);
     }
-    await using var source = await storage.GetAsync(process.DiagramObjectKey, cancellationToken);
-    var parsed = BpmnXml.Parse(source, process.FileName);
     BpmnXml.ApplyTaskValues(parsed.Xml, values.ToDictionary(x => x.Key, x => x.Value));
     process.AttachDiagram(process.DiagramObjectKey!, process.FileName ?? "diagram.bpmn");
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

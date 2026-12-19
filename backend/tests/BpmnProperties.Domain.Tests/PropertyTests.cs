@@ -52,10 +52,10 @@ public sealed class PropertyTests
         var parsed = BpmnXml.Parse(stream, "order.bpmn");
 
         Assert.Empty(parsed.Tasks);
-        Assert.Equal(3, parsed.Elements.Count);
         Assert.Contains(parsed.Elements, element => element.ElementType == "startEvent");
         Assert.Contains(parsed.Elements, element => element.ElementType == "exclusiveGateway");
         Assert.Contains(parsed.Elements, element => element.ElementType == "endEvent");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Start_1_label" && element.ElementType == "label");
     }
 
     [Fact]
@@ -89,8 +89,41 @@ public sealed class PropertyTests
         Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_A" && element.ElementType == "lane");
         Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_A1" && element.Name == "Triagem");
         Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Lane_B");
-        Assert.DoesNotContain(parsed.Elements, element => element.ElementType is "laneSet" or "childLaneSet");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "LaneSet_1" && element.ElementType == "laneSet");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "LaneSet_2" && element.ElementType == "childLaneSet");
         Assert.Single(parsed.Tasks);
+    }
+
+    [Fact]
+    public void BpmnXmlParsesFlowsAnnotationsGroupsAndLabels()
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("""
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+              <collaboration id="Collaboration_1">
+                <participant id="Pool_Main" processRef="Process_1" />
+                <messageFlow id="Message_1" name="Aviso" sourceRef="Task_1" targetRef="Task_1" />
+                <textAnnotation id="Note_1">
+                  <text>Observacao</text>
+                </textAnnotation>
+                <association id="Assoc_1" sourceRef="Task_1" targetRef="Note_1" />
+                <group id="Group_1" />
+              </collaboration>
+              <process id="Process_1" name="Order">
+                <task id="Task_1" name="Review" />
+                <sequenceFlow id="Flow_1" name="Segue" sourceRef="Task_1" targetRef="Task_1" />
+              </process>
+            </definitions>
+            """));
+
+        var parsed = BpmnXml.Parse(stream, "order.bpmn");
+
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Flow_1" && element.ElementType == "sequenceFlow");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Message_1" && element.ElementType == "messageFlow");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Assoc_1" && element.ElementType == "association");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Note_1" && element.ElementType == "textAnnotation");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Group_1" && element.ElementType == "group");
+        Assert.Contains(parsed.Elements, element => element.ExternalElementId == "Flow_1_label" && element.ElementType == "label");
+        Assert.DoesNotContain(parsed.Elements, element => element.ElementType is "collaboration" or "process" or "definitions");
     }
 
     [Fact]

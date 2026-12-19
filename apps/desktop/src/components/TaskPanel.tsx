@@ -33,6 +33,16 @@ export function TaskPanel({
 
   const isTask = task.elementType?.endsWith("Task")
     || ["task", "subProcess", "callActivity"].includes(task.elementType ?? "");
+  const isDescriptionOnly = [
+    "sequenceFlow",
+    "messageFlow",
+    "association",
+    "textAnnotation",
+    "group",
+    "label",
+    "laneSet",
+    "childLaneSet"
+  ].includes(task.elementType ?? "");
 
   return (
     <aside className="task-panel">
@@ -83,18 +93,18 @@ export function TaskPanel({
         />
       </label>}
 
-      {isTask && <label className="form-label">
+      <label className="form-label">
         Instruções
         <textarea
           readOnly={readOnly}
           className={readOnly ? "textarea-readonly" : ""}
-          placeholder={readOnly ? "Sem instruções." : "Descreva como executar esta task..."}
+          placeholder={readOnly ? "Sem instruções." : isTask ? "Descreva como executar esta task..." : "Descreva as instruções deste elemento..."}
           value={task.instructions ?? ""}
           onChange={event => {
             if (!readOnly) onChange("instructions", event.target.value);
           }}
         />
-      </label>}
+      </label>
 
       {isTask && <label className="form-label">
         Output
@@ -109,7 +119,7 @@ export function TaskPanel({
         />
       </label>}
 
-      <div className="attachments-section">
+      {!isDescriptionOnly && <div className="attachments-section">
         <div className="attachments-header">
           <h3>Anexos ({task.attachments.length})</h3>
           {!readOnly && (
@@ -157,7 +167,7 @@ export function TaskPanel({
             ))}
           </ul>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }

@@ -44,10 +44,9 @@ export function BpmnViewer({
     let active = true;
     const select = (event: { element: { id: string; type: string } }) => {
       const { type } = event.element;
-      const isBusinessElement = type.startsWith("bpmn:")
-        && !type.endsWith("Flow")
-        && !["bpmn:Association", "bpmn:TextAnnotation", "bpmn:Group", "label"].includes(type);
-      if (isBusinessElement) onSelect(event.element.id);
+      const isSelectable = type === "label"
+        || (type.startsWith("bpmn:") && !["bpmn:Process", "bpmn:Collaboration", "bpmn:Definitions"].includes(type));
+      if (isSelectable) onSelect(event.element.id);
     };
     instance.on("element.click", select);
     void instance.importXML(xml).then(() => {

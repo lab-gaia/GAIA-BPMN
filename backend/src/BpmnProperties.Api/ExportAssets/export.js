@@ -36,7 +36,10 @@
   }
   viewer.on('element.click', event => {
     const element = event.element;
-    if (element.type.startsWith('bpmn:') && !element.type.endsWith('Flow') && !['bpmn:Association', 'bpmn:TextAnnotation', 'bpmn:Group'].includes(element.type)) show(element);
+    const type = element.type;
+    const selectable = type === 'label'
+      || (type.startsWith('bpmn:') && !['bpmn:Process', 'bpmn:Collaboration', 'bpmn:Definitions'].includes(type));
+    if (selectable) show(element);
   });
   const canvas = viewer.get('canvas');
   document.getElementById('zoom-in').onclick = () => canvas.zoom(canvas.zoom() * 1.2);
