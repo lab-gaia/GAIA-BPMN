@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   downloadOrganizationExport,
@@ -22,8 +22,13 @@ function ProcessCard({ process, onOpen }: { process: Process; onOpen: (process: 
 
 const recentProcessesStorageKey = "gaia.recentProcesses";
 
+function getImportFileKey(file: File) {
+  return `${file.name}-${file.size}-${file.lastModified}`;
+}
+
 export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => void }) {
   const queryClient = useQueryClient();
+  const importFileInputRef = useRef<HTMLInputElement>(null);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string>();
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importOrganizationId, setImportOrganizationId] = useState("");
@@ -84,6 +89,17 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
     setImportProgress(undefined);
     importer.reset();
     setIsImportOpen(true);
+  }
+
+  function addImportFile(file: File) {
+    const fileKey = getImportFileKey(file);
+    setImportFiles(current => (
+      current.some(item => getImportFileKey(item) === fileKey) ? current : [...current, file]
+    ));
+  }
+
+  function removeImportFile(fileKey: string) {
+    setImportFiles(current => current.filter(item => getImportFileKey(item) !== fileKey));
   }
 
   function openProcess(process: Process) {
@@ -251,20 +267,55 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
                   {suborganizations.data?.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select>
               </label>
-              <label className="form-label">
-                Arquivos BPMN
-                <input
-                  type="file"
-                  accept=".bpmn"
-                  multiple
-                  onChange={event => setImportFiles(Array.from(event.target.files ?? []))}
-                />
-              </label>
-              {importFiles.length > 0 && (
-                <ul className="import-file-list">
-                  {importFiles.map(file => <li key={`${file.name}-${file.size}-${file.lastModified}`}>{file.name}</li>)}
-                </ul>
-              )}
+              <div className="import-files-field">
+                <div className="import-files-header">
+                  <span className="import-files-label">
+                    Arquivos BPMN{importFiles.length > 0 ? ` (${importFiles.length})` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={importer.isPending}
+                    onClick={() => importFileInputRef.current?.click()}
+                  >
+                    {importFiles.length > 0 ? "+ Adicionar outro arquivo" : "+ Escolher arquivo"}
+                  </button>
+                  <input
+                    ref={importFileInputRef}
+                    hidden
+                    type="file"
+                    accept=".bpmn"
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      if (file) addImportFile(file);
+                      event.target.value = "";
+                    }}
+                  />
+                </div>
+                {importFiles.length === 0 ? (
+                  <p className="muted-text import-files-empty">Nenhum arquivo escolhido.</p>
+                ) : (
+                  <ul className="import-file-list">
+                    {importFiles.map(file => {
+                      const fileKey = getImportFileKey(file);
+                      return (
+                        <li key={fileKey} className="import-file-item">
+                          <span className="import-file-name" title={file.name}>{file.name}</span>
+                          <button
+                            type="button"
+                            className="import-file-remove"
+                            aria-label={`Remover ${file.name}`}
+                            disabled={importer.isPending}
+                            onClick={() => removeImportFile(fileKey)}
+                          >
+                            ×
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </div>
             {importer.error && <p className="error">{importer.error.message}</p>}
             <div className="modal-actions">
