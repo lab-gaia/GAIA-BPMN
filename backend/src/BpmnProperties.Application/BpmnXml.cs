@@ -47,7 +47,7 @@ public static class BpmnXml
             : !string.IsNullOrWhiteSpace(xmlName) ? xmlName : externalKey;
         var elements = document.Descendants()
             .Where(IsBusinessElement)
-            .DistinctBy(element => (string?)element.Attribute("id"))
+            .DistinctBy(element => ((string?)element.Attribute("id"))?.Trim())
             .Select(ToElementData)
             .ToList();
         elements.AddRange(CreateLabelElements(elements).ToList());
@@ -106,7 +106,7 @@ public static class BpmnXml
 
     private static bool IsBusinessElement(XElement element) =>
         element.Name.NamespaceName == BpmnNamespace
-        && element.Attribute("id") is not null
+        && !string.IsNullOrWhiteSpace((string?)element.Attribute("id"))
         && element.Name.LocalName is not "process"
             and not "definitions"
             and not "collaboration";
@@ -118,7 +118,7 @@ public static class BpmnXml
         {
             if (element.ElementType is "label") continue;
             var labelId = $"{element.ExternalElementId}_label";
-            if (!ids.Add(labelId)) continue;
+            if (labelId.Length > 200 || !ids.Add(labelId)) continue;
             yield return new BpmnElementData(labelId, element.Name, "label", null, null);
         }
     }
@@ -126,8 +126,10 @@ public static class BpmnXml
     private static BpmnElementData ToElementData(XElement element)
     {
         var io = element.Descendants(XName.Get("io", GaiaNamespace)).FirstOrDefault();
+        var id = ((string?)element.Attribute("id"))?.Trim();
+        if (string.IsNullOrWhiteSpace(id)) throw new InvalidDataException("BPMN element is missing an id.");
         return new BpmnElementData(
-            (string?)element.Attribute("id") ?? throw new InvalidDataException("BPMN task is missing an id."),
+            id,
             (string?)element.Attribute("name"),
             element.Name.LocalName,
             io?.Element(XName.Get("input", GaiaNamespace))?.Value,

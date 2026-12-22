@@ -3,6 +3,8 @@ using System.Xml;
 using System.Xml.Linq;
 using BpmnProperties.Application;
 using BpmnProperties.Domain;
+using BpmnProperties.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace BpmnProperties.Domain.Tests;
@@ -297,5 +299,44 @@ public sealed class PropertyTests
         var (page, pageSize) = SecurityAccess.ClampPaging(0, 500);
         Assert.Equal(1, page);
         Assert.Equal(100, pageSize);
+    }
+
+    [Fact]
+    public void AddingNewElementToExistingProcessTracksElementAsAdded()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=bpmn_properties_test")
+            .Options;
+        using var db = new AppDbContext(options);
+        var process = new Process("Process_1", "Gerenciamento de Problemas");
+        db.Processes.Attach(process);
+
+        var element = new BpmnElement(process.Id, "Task_1_label", "label", "Revisar");
+        process.Elements.Add(element);
+        db.ChangeTracker.DetectChanges();
+
+        Assert.Equal(EntityState.Added, db.Entry(element).State);
+    }
+
+    [Fact]
+    public void BpmnXmlIgnoresBlankIdsAndTruncatesLongElementNames()
+    {
+        var longName = new string('A', 350);
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes($"""
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+              <process id="Process_1">
+                <task id="   " name="Blank" />
+                <task id=" Task_1 " name="{longName}" />
+                <task id="Task_1" name="Duplicate" />
+              </process>
+            </definitions>
+            """));
+
+        var parsed = BpmnXml.Parse(stream, "test.bpmn");
+
+        Assert.Single(parsed.Tasks);
+        Assert.Equal("Task_1", parsed.Tasks[0].ExternalElementId);
+        var entity = new BpmnElement(Guid.NewGuid(), parsed.Tasks[0].ExternalElementId, parsed.Tasks[0].ElementType, parsed.Tasks[0].Name);
+        Assert.Equal(300, entity.Name?.Length);
     }
 }

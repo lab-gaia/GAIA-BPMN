@@ -148,9 +148,9 @@ public sealed class BpmnElement
     {
         if (string.IsNullOrWhiteSpace(externalElementId)) throw new ArgumentException("External element ID is required.", nameof(externalElementId));
         ProcessId = processId;
-        ExternalElementId = externalElementId.Trim();
-        ElementType = elementType?.Trim();
-        Name = name?.Trim();
+        ExternalElementId = Truncate(externalElementId.Trim(), 200)!;
+        ElementType = Truncate(elementType?.Trim(), 200);
+        Name = Truncate(name?.Trim(), 300);
     }
 
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -166,8 +166,8 @@ public sealed class BpmnElement
 
     public void Rename(string? name, string? elementType)
     {
-        Name = name?.Trim();
-        ElementType = elementType?.Trim();
+        Name = Truncate(name?.Trim(), 300);
+        ElementType = Truncate(elementType?.Trim(), 200);
     }
 
     public void UpdateMetadata(string? description, string? resources, string? instructions)
@@ -178,6 +178,7 @@ public sealed class BpmnElement
     }
 
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? Truncate(string? value, int maxLength) => value is null || value.Length <= maxLength ? value : value[..maxLength];
 }
 
 public sealed class ElementAttachment

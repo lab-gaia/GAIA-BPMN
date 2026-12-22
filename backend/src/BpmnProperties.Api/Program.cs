@@ -520,6 +520,10 @@ processes.MapPost("/import", async (HttpRequest request, AppDbContext db, IObjec
     {
         return Results.BadRequest(exception.Message);
     }
+    catch (XmlException)
+    {
+        return Results.BadRequest("Invalid BPMN XML document.");
+    }
     var storedFileName = Path.GetFileName(file.FileName);
     var process = await db.Processes
         .Include(x => x.Elements)
@@ -562,6 +566,7 @@ processes.MapPost("/import", async (HttpRequest request, AppDbContext db, IObjec
                 parsedElement.ElementType,
                 parsedElement.Name);
             process.Elements.Add(element);
+            db.Elements.Add(element);
         }
         else element.Rename(parsedElement.Name, parsedElement.ElementType);
         if (IsTaskElement(parsedElement.ElementType))
@@ -674,6 +679,7 @@ processes.MapPut("/{processId:guid}/tasks", async (Guid processId, SaveTasksRequ
                 parsedElement.ElementType,
                 parsedElement.Name);
             process.Elements.Add(element);
+            db.Elements.Add(element);
         }
         UpsertValue(db, element, definitions.GetValueOrDefault("input"), item.Input);
         UpsertValue(db, element, definitions.GetValueOrDefault("output"), item.Output);
