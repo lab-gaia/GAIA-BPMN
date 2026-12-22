@@ -218,6 +218,7 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
         </section>
       )}
 
+      {!selectedOrganizationId && (
       <section className="home-section">
         <div className="home-section-header">
           <div>
@@ -236,6 +237,7 @@ export function Home({ user, onOpen }: { user: User; onOpen: (id: string) => voi
           </div>
         )}
       </section>
+      )}
 
       {isImportOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={event => {

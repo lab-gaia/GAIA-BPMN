@@ -5,7 +5,7 @@ The schema uses UTC timestamps and organizes processes as
 
 - `organizations`: active organizational contexts with unique names and optional codes.
 - `suborganizations`: active children of an organization with names/codes unique within that organization.
-- `processes`: BPMN process id (`ExternalKey`, not globally unique), display metadata, original file name used to match reimports, local storage diagram object key, and one required `SuborganizationId`.
+- `processes`: BPMN process id (`ExternalKey`, not globally unique), display metadata, original file name used to match reimports within the same suborganization, local storage diagram object key, and one required `SuborganizationId`. Reimport of the same file name into another organization or suborganization creates a new process instead of moving the existing one.
 - `bpmn_elements`: external element ID scoped by process.
 - `element_attachments`: private local file storage metadata associated with a BPMN element.
 - `property_definitions`: configurable property schema and applicability.

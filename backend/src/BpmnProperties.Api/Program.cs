@@ -528,7 +528,9 @@ processes.MapPost("/import", async (HttpRequest request, AppDbContext db, IObjec
     var process = await db.Processes
         .Include(x => x.Elements)
         .ThenInclude(x => x.PropertyValues)
-        .Where(x => x.FileName != null && x.FileName.ToLower() == storedFileName.ToLower())
+        .Where(x => x.SuborganizationId == suborganization.Id
+            && x.FileName != null
+            && x.FileName.ToLower() == storedFileName.ToLower())
         .OrderByDescending(x => x.UpdatedAt)
         .FirstOrDefaultAsync(cancellationToken);
     if (process is null)
@@ -536,7 +538,9 @@ processes.MapPost("/import", async (HttpRequest request, AppDbContext db, IObjec
         var unnamedMatches = await db.Processes
             .Include(x => x.Elements)
             .ThenInclude(x => x.PropertyValues)
-            .Where(x => x.FileName == null && x.ExternalKey == parsed.ExternalKey)
+            .Where(x => x.SuborganizationId == suborganization.Id
+                && x.FileName == null
+                && x.ExternalKey == parsed.ExternalKey)
             .Take(2)
             .ToListAsync(cancellationToken);
         if (unnamedMatches.Count == 1) process = unnamedMatches[0];
